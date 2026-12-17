@@ -1,0 +1,27 @@
+name: AIHub
+options:
+  bundleIdPrefix: dog.aihub
+  deploymentTarget:
+    iOS: "15.0"
+targets:
+  AIHub:
+    type: application
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: AIHub
+        excludes:
+          - Info.plist
+    settings:
+      base:
+        INFOPLIST_FILE: AIHub/Info.plist
+        PRODUCT_BUNDLE_IDENTIFIER: dog.aihub.app
+        PRODUCT_NAME: AIHub
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGNING_ALLOWED: NO
+        CODE_SIGNING_REQUIRED: NO
