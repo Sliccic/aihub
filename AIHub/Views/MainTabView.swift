@@ -38,7 +38,7 @@ struct MainTabView: View {
                 }
                 .tag(ConsoleTab.mine)
         }
-        .tint(AIHubTheme.emerald)
+        .tint(isDarkMode ? AIHubTheme.tealBright : AIHubTheme.teal)
         .preferredColorScheme(isDarkMode ? .dark : .light)
         .onChange(of: selectedTab) { _ in
             Haptics.selection()
@@ -50,6 +50,7 @@ struct MainTabView: View {
 
 private struct SegmentedConsoleTab: View {
     @EnvironmentObject private var manager: ConsoleWebManager
+    @Environment(\.colorScheme) private var colorScheme
 
     let sections: [ConsoleSection]
     @State private var currentSection: ConsoleSection
@@ -63,6 +64,8 @@ private struct SegmentedConsoleTab: View {
         NavigationStack {
             ConsoleWebSlot()
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(AIHubTheme.cardBackground(for: colorScheme).opacity(0.92), for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .principal) {
                         Picker("", selection: $currentSection) {
@@ -85,35 +88,44 @@ private struct SegmentedConsoleTab: View {
     }
 }
 
-// MARK: - Tab 3: Native InsetGrouped List (Apple Settings / Wallet Style)
+// MARK: - Tab 3: Native InsetGrouped List with AIHub Website Palette
 
 private struct BillingMenuView: View {
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
         NavigationStack {
             List {
                 Section("订阅与充值") {
                     ForEach(ConsoleSection.subscriptionItems) { item in
                         SectionNavRow(item: item)
+                            .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
+                            .listRowSeparatorTint(AIHubTheme.separator(for: colorScheme))
                     }
                 }
 
                 Section("订单与权益") {
                     ForEach(ConsoleSection.orderItems) { item in
                         SectionNavRow(item: item)
+                            .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
+                            .listRowSeparatorTint(AIHubTheme.separator(for: colorScheme))
                     }
                 }
             }
             .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(AIHubTheme.pageBackground(for: colorScheme).ignoresSafeArea())
             .navigationTitle("资产")
             .navigationBarTitleDisplayMode(.large)
         }
     }
 }
 
-// MARK: - Tab 4: Native InsetGrouped Account & Preferences
+// MARK: - Tab 4: Native InsetGrouped Account & Preferences with AIHub BrandLogo & Palette
 
 private struct MineMenuView: View {
     @EnvironmentObject private var manager: ConsoleWebManager
+    @Environment(\.colorScheme) private var colorScheme
     @Binding var isDarkMode: Bool
     @Binding var selectedTab: ConsoleTab
 
@@ -125,28 +137,40 @@ private struct MineMenuView: View {
                         Image("BrandLogo")
                             .resizable()
                             .scaledToFit()
-                            .frame(width: 52, height: 52)
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .frame(width: 54, height: 54)
+                            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
                             .overlay(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .strokeBorder(Color(uiColor: .separator).opacity(0.4), lineWidth: 0.5)
+                                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                    .strokeBorder(AIHubTheme.separator(for: colorScheme), lineWidth: 0.5)
                             )
 
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("AIHub")
-                                .font(.title3.weight(.semibold))
-                            Text("aihub.dog · 买家控制台")
+                            HStack(spacing: 6) {
+                                Text("AIHub")
+                                    .font(.title3.weight(.bold))
+                                Text("买家")
+                                    .font(.caption2.weight(.semibold))
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2)
+                                    .background(AIHubTheme.activePill(for: colorScheme))
+                                    .foregroundStyle(AIHubTheme.accent(for: colorScheme))
+                                    .clipShape(Capsule())
+                            }
+                            Text("aihub.dog · API Gateway")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
                     }
                     .padding(.vertical, 4)
+                    .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
                 }
 
                 Section("服务与推广") {
                     ForEach(ConsoleSection.serviceItems) { item in
                         SectionNavRow(item: item)
+                            .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
+                            .listRowSeparatorTint(AIHubTheme.separator(for: colorScheme))
                     }
                 }
 
@@ -154,8 +178,10 @@ private struct MineMenuView: View {
                     HStack(spacing: 12) {
                         SettingsIconBadge(systemName: "moon.fill", color: .indigo)
                         Toggle("深色模式", isOn: $isDarkMode)
-                            .tint(AIHubTheme.emerald)
+                            .tint(AIHubTheme.accent(for: colorScheme))
                     }
+                    .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
+                    .listRowSeparatorTint(AIHubTheme.separator(for: colorScheme))
 
                     Button {
                         Haptics.selection()
@@ -163,11 +189,13 @@ private struct MineMenuView: View {
                         selectedTab = .workspace
                     } label: {
                         HStack(spacing: 12) {
-                            SettingsIconBadge(systemName: "house.fill", color: AIHubTheme.emerald)
+                            SettingsIconBadge(systemName: "house.fill", color: AIHubTheme.teal)
                             Text("回到控制台首页")
                                 .foregroundStyle(.primary)
                         }
                     }
+                    .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
+                    .listRowSeparatorTint(AIHubTheme.separator(for: colorScheme))
 
                     Button {
                         if let url = manager.currentURL ?? URL(string: "https://aihub.dog") {
@@ -175,11 +203,13 @@ private struct MineMenuView: View {
                         }
                     } label: {
                         HStack(spacing: 12) {
-                            SettingsIconBadge(systemName: "safari.fill", color: .blue)
+                            SettingsIconBadge(systemName: "safari.fill", color: AIHubTheme.brandBlue)
                             Text("在 Safari 中打开")
                                 .foregroundStyle(.primary)
                         }
                     }
+                    .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
+                    .listRowSeparatorTint(AIHubTheme.separator(for: colorScheme))
                 } header: {
                     Text("显示与会话")
                 } footer: {
@@ -195,9 +225,12 @@ private struct MineMenuView: View {
                             Text("清除登录与网页缓存")
                         }
                     }
+                    .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
                 }
             }
             .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(AIHubTheme.pageBackground(for: colorScheme).ignoresSafeArea())
             .navigationTitle("我的")
             .navigationBarTitleDisplayMode(.large)
         }
@@ -248,12 +281,15 @@ private struct SettingsIconBadge: View {
 
 private struct ConsoleDetailWebView: View {
     @EnvironmentObject private var manager: ConsoleWebManager
+    @Environment(\.colorScheme) private var colorScheme
     let section: ConsoleSection
 
     var body: some View {
         ConsoleWebSlot()
             .navigationTitle(section.title)
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(AIHubTheme.cardBackground(for: colorScheme).opacity(0.92), for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .onAppear {
                 manager.selectSection(section)
             }

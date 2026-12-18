@@ -3,9 +3,13 @@ import UIKit
 
 struct ConsoleWebSlot: View {
     @EnvironmentObject private var manager: ConsoleWebManager
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         ZStack {
+            AIHubTheme.pageBackground(for: colorScheme)
+                .ignoresSafeArea()
+
             WebSlotRepresentable(manager: manager)
 
             if let err = manager.loadErrorMessage {
@@ -24,17 +28,17 @@ struct ConsoleWebSlot: View {
                         manager.reload()
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(AIHubTheme.emerald)
+                    .tint(AIHubTheme.accent(for: colorScheme))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(uiColor: .systemBackground))
+                .background(AIHubTheme.pageBackground(for: colorScheme))
             }
         }
         .overlay(alignment: .top) {
             if manager.isLoading {
                 ProgressView(value: manager.estimatedProgress)
                     .progressViewStyle(.linear)
-                    .tint(AIHubTheme.emerald)
+                    .tint(AIHubTheme.accent(for: colorScheme))
             }
         }
     }
@@ -45,6 +49,7 @@ private struct WebSlotRepresentable: UIViewRepresentable {
 
     func makeUIView(context: Context) -> WebSlotContainerView {
         let view = WebSlotContainerView()
+        view.backgroundColor = .clear
         view.onAttach = { slot in
             Task { @MainActor in
                 manager.attach(to: slot)
