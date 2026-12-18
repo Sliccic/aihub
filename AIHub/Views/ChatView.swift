@@ -9,6 +9,7 @@ struct ChatView: View {
     @State private var showSessionsSheet: Bool = false
     @State private var showModelPicker: Bool = false
     @State private var showPromptSheet: Bool = false
+    @State private var showPresetsSheet: Bool = false
     @FocusState private var isInputFocused: Bool
 
     private var session: ChatSession {
@@ -61,6 +62,11 @@ struct ChatView: View {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Menu {
                         Button {
+                            showPresetsSheet = true
+                        } label: {
+                            Label("角色预设库", systemImage: "person.text.rectangle")
+                        }
+                        Button {
                             showModelPicker = true
                         } label: {
                             Label("切换模型", systemImage: "cpu")
@@ -68,8 +74,14 @@ struct ChatView: View {
                         Button {
                             showPromptSheet = true
                         } label: {
-                            Label("系统提示词", systemImage: "text.bubble")
+                            Label("提示词与参数", systemImage: "slider.horizontal.3")
                         }
+                        if !session.messages.isEmpty {
+                            ShareLink(item: session.exportMarkdown()) {
+                                Label("导出 Markdown", systemImage: "square.and.arrow.up")
+                            }
+                        }
+                        Divider()
                         Button(role: .destructive) {
                             store.clearCurrentSession()
                         } label: {
@@ -95,6 +107,9 @@ struct ChatView: View {
             .sheet(isPresented: $showPromptSheet) {
                 SessionConfigSheet()
             }
+            .sheet(isPresented: $showPresetsSheet) {
+                PromptPresetsSheet()
+            }
         }
     }
 
@@ -102,12 +117,13 @@ struct ChatView: View {
         HStack(spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
-            Text("尚未配置 API Key，点击前往添加")
+            Text("尚未绑定 API Key，可去「控制台」复制令牌后导入")
                 .font(.caption)
                 .foregroundStyle(.primary)
+                .lineLimit(1)
             Spacer()
             Button("去配置") {
-                selectedTab = 1
+                selectedTab = 4
             }
             .font(.caption.weight(.semibold))
             .buttonStyle(.borderedProminent)
@@ -156,9 +172,9 @@ struct ChatView: View {
 
     private var emptyStateView: some View {
         VStack(spacing: 14) {
-            Spacer(minLength: 60)
+            Spacer(minLength: 36)
             Image(systemName: "sparkles")
-                .font(.system(size: 42))
+                .font(.system(size: 40))
                 .foregroundStyle(Color(red: 0.01, green: 0.43, blue: 0.72))
             Text("AIHub 原生对话")
                 .font(.title3.weight(.semibold))
@@ -167,12 +183,41 @@ struct ChatView: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
 
+            if !session.systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text("已启用角色预设：\(session.systemPrompt)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Color(.secondarySystemGroupedBackground))
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+
+            HStack(spacing: 10) {
+                Button {
+                    showPresetsSheet = true
+                } label: {
+                    Label("选角色预设", systemImage: "person.text.rectangle")
+                        .font(.caption.weight(.medium))
+                }
+                .buttonStyle(.bordered)
+
+                Button {
+                    selectedTab = 1
+                } label: {
+                    Label("去模型广场", systemImage: "square.grid.2x2")
+                        .font(.caption.weight(.medium))
+                }
+                .buttonStyle(.bordered)
+            }
+
             VStack(spacing: 8) {
                 quickPromptButton("帮我写一段 Swift 并发示例")
                 quickPromptButton("用简明的语言解释 HTTPS 握手流程")
                 quickPromptButton("总结今天需要推进的工作清单模板")
             }
-            .padding(.top, 8)
+            .padding(.top, 4)
         }
         .frame(maxWidth: .infinity)
     }

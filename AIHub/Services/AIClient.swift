@@ -6,6 +6,13 @@ enum AIClientError: LocalizedError {
     case httpError(Int, String)
     case decodingError(String)
 
+    var statusCode: Int {
+        switch self {
+        case .httpError(let code, _): return code
+        default: return 0
+        }
+    }
+
     var errorDescription: String? {
         switch self {
         case .invalidURL:
@@ -26,7 +33,7 @@ struct StreamChunk {
 }
 
 enum AIClient {
-    private static func normalizedBaseURL(_ raw: String) -> String {
+    static func normalizedBaseURL(_ raw: String) -> String {
         var trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         while trimmed.hasSuffix("/") {
             trimmed.removeLast()
@@ -37,7 +44,7 @@ enum AIClient {
         return trimmed
     }
 
-    static func fetchModels(baseURL: String, apiKey: String) async throws -> [String] {
+    static func fetchModels(baseURL: String, apiKey: String) async throws -> (models: [String], latencyMs: Int) {
         let cleanKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanKey.isEmpty else { throw AIClientError.missingAPIKey }
 
@@ -52,7 +59,10 @@ enum AIClient {
         request.setValue("Bearer \(cleanKey)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
 
+        let start = Date()
         let (data, response) = try await URLSession.shared.data(for: request)
+        let latencyMs = max(1, Int(Date().timeIntervalSince(start) * 1000))
+
         guard let http = response as? HTTPURLResponse else {
             throw AIClientError.httpError(0, "无效的服务器响应")
         }
@@ -72,10 +82,49 @@ enum AIClient {
         do {
             let decoded = try JSONDecoder().decode(ModelsResponse.self, from: data)
             let ids = (decoded.data ?? []).map(\.id).sorted()
-            return ids
+            return (ids, latencyMs)
         } catch {
             throw AIClientError.decodingError(error.localizedDescription)
         }
+    }
+
+    static func pingModel(baseURL: String, apiKey: String, model: String) async throws -> Int {
+        let cleanKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanKey.isEmpty else { throw AIClientError.missingAPIKey }
+
+        let base = normalizedBaseURL(baseURL)
+        guard let url = URL(string: "\(base)/v1/chat/completions") else {
+            throw AIClientError.invalidURL
+        }
+
+        let body: [String: Any] = [
+            "model": model,
+            "messages": [["role": "user", "content": "hi"]],
+            "max_tokens": 1,
+            "stream": false
+        ]
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 20
+        request.setValue("Bearer \(cleanKey)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+
+        let start = Date()
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let latencyMs = max(1, Int(Date().timeIntervalSince(start) * 1000))
+
+        guard let http = response as? HTTPURLResponse else {
+            throw AIClientError.httpError(0, "无效的服务器响应")
+        }
+
+        guard (200...299).contains(http.statusCode) else {
+            let msg = extractErrorMessage(from: data) ?? HTTPURLResponse.localizedString(forStatusCode: http.statusCode)
+            throw AIClientError.httpError(http.statusCode, msg)
+        }
+
+        return latencyMs
     }
 
     static func streamChat(
@@ -161,7 +210,6 @@ enum AIClient {
                         }
                     }
 
-                    // Fallback if gateway returned a single non-streaming JSON response
                     if !nonStreamLines.isEmpty {
                         let joined = nonStreamLines.joined(separator: "\n")
                         if let data = joined.data(using: .utf8),

@@ -1,3 +1,4 @@
+import SafariServices
 import SwiftUI
 import UIKit
 
@@ -8,6 +9,7 @@ struct KeysSettingsView: View {
     @State private var showAddEndpoint: Bool = false
     @State private var testResultMessage: String?
     @State private var testSucceeded: Bool = false
+    @State private var safariURL: IdentifiableSafariURL?
 
     @State private var newEndpointName: String = ""
     @State private var newEndpointURL: String = ""
@@ -46,7 +48,8 @@ struct KeysSettingsView: View {
                                 testResultMessage = err
                             } else {
                                 testSucceeded = true
-                                testResultMessage = "连接成功，共拉取到 \(models.count) 个可用模型"
+                                let msText = store.lastModelsLatencyMs.map { " · \($0) ms" } ?? ""
+                                testResultMessage = "连接成功，共拉取到 \(models.count) 个可用模型\(msText)"
                             }
                         }
                     } label: {
@@ -69,7 +72,7 @@ struct KeysSettingsView: View {
 
                 Section {
                     if store.profiles.isEmpty {
-                        Text("暂无 API Key。请点击右上角「+」添加从 AIHub 获取的令牌（以 Keychain 安全存储于本机）。")
+                        Text("暂无 API Key。请点击「+」添加从「控制台 → API 密钥」复制的令牌（Keychain 加密存储）。")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     } else {
@@ -115,7 +118,7 @@ struct KeysSettingsView: View {
                     }
                 }
 
-                Section {
+                Section("可用端点") {
                     ForEach(store.settings.endpoints) { ep in
                         VStack(alignment: .leading, spacing: 2) {
                             Text(ep.name)
@@ -130,8 +133,16 @@ struct KeysSettingsView: View {
                     } label: {
                         Label("添加自定义端点", systemImage: "plus")
                     }
-                } header: {
-                    Text("可用端点")
+                }
+
+                Section("外观与深色模式") {
+                    Picker("主题模式", selection: $store.settings.themeMode) {
+                        ForEach(AppThemeMode.allCases) { mode in
+                            Text(mode.displayName).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .onChange(of: store.settings.themeMode) { _ in store.saveSettings() }
                 }
 
                 Section("默认对话参数") {
@@ -149,8 +160,25 @@ struct KeysSettingsView: View {
                     Stepper("上下文保留条数：\(store.settings.maxContextMessages)", value: $store.settings.maxContextMessages, in: 2...60, step: 2)
                         .onChange(of: store.settings.maxContextMessages) { _ in store.saveSettings() }
                 }
+
+                Section("平台信息与支持") {
+                    Button {
+                        safariURL = IdentifiableSafariURL(url: URL(string: "https://aihub.top/tutorial")!)
+                    } label: {
+                        Label("查看接入文档 (aihub.top/tutorial)", systemImage: "book")
+                    }
+
+                    HStack {
+                        Label("联系客服", systemImage: "paperplane")
+                        Spacer()
+                        Text("Tg：@DEWENBOSS")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                    }
+                }
             }
-            .navigationTitle("密钥与端点")
+            .navigationTitle("密钥与设置")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -162,6 +190,10 @@ struct KeysSettingsView: View {
             }
             .sheet(isPresented: $showAddKey) {
                 AddAPIKeySheet()
+            }
+            .sheet(item: $safariURL) { item in
+                SafariPortalView(url: item.url)
+                    .ignoresSafeArea()
             }
             .alert("添加自定义端点", isPresented: $showAddEndpoint) {
                 TextField("名称（如 备用节点）", text: $newEndpointName)
@@ -180,9 +212,11 @@ struct KeysSettingsView: View {
     }
 }
 
-private struct AddAPIKeySheet: View {
+struct AddAPIKeySheet: View {
     @EnvironmentObject private var store: ChatStore
     @Environment(\.dismiss) private var dismiss
+
+    var prefilledKey: String = ""
 
     @State private var name: String = "我的 AIHub 令牌"
     @State private var selectedURL: String = "https://aihub.dog"
@@ -224,6 +258,9 @@ private struct AddAPIKeySheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
                 selectedURL = store.settings.endpoints.first?.baseURL ?? "https://aihub.dog"
+                if !prefilledKey.isEmpty && apiKey.isEmpty {
+                    apiKey = prefilledKey
+                }
             }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -239,4 +276,19 @@ private struct AddAPIKeySheet: View {
             }
         }
     }
+}
+
+private struct IdentifiableSafariURL: Identifiable {
+    let id = UUID()
+    let url: URL
+}
+
+private struct SafariPortalView: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> SFSafariViewController {
+        SFSafariViewController(url: url)
+    }
+
+    func updateUIViewController(_ uiViewController: SFSafariViewController, context: Context) {}
 }

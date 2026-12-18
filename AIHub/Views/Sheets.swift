@@ -204,3 +204,55 @@ struct SessionConfigSheet: View {
         }
     }
 }
+
+struct PromptPresetsSheet: View {
+    @EnvironmentObject private var store: ChatStore
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("点击角色预设，直接应用到当前对话") {
+                    ForEach(PromptPreset.defaults) { preset in
+                        Button {
+                            store.updateCurrentSystemPrompt(preset.systemPrompt)
+                            dismiss()
+                        } label: {
+                            HStack(spacing: 12) {
+                                Image(systemName: preset.icon)
+                                    .font(.title3)
+                                    .foregroundStyle(Color(red: 0.01, green: 0.43, blue: 0.72))
+                                    .frame(width: 28)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(preset.title)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                    Text(preset.subtitle)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                            .padding(.vertical, 3)
+                        }
+                    }
+                }
+
+                Section {
+                    Button(role: .destructive) {
+                        store.updateCurrentSystemPrompt("")
+                        dismiss()
+                    } label: {
+                        Label("清除当前系统提示词", systemImage: "xmark.circle")
+                    }
+                }
+            }
+            .navigationTitle("角色预设库")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("关闭") { dismiss() }
+                }
+            }
+        }
+    }
+}

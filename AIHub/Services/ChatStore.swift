@@ -7,8 +7,11 @@ final class ChatStore: ObservableObject {
     @Published var activeSessionID: UUID?
     @Published var profiles: [APIKeyProfile] = []
     @Published var settings: AppSettings = AppSettings()
+    @Published var usageLogs: [UsageLogEntry] = []
+    @Published var modelLatencies: [String: Int] = [:]
     @Published var isStreaming: Bool = false
     @Published var isFetchingModels: Bool = false
+    @Published var lastModelsLatencyMs: Int?
     @Published var modelError: String?
 
     private var streamTask: Task<Void, Never>?
@@ -20,6 +23,7 @@ final class ChatStore: ObservableObject {
     private var sessionsURL: URL { docsDirectory.appendingPathComponent("sessions.json") }
     private var profilesURL: URL { docsDirectory.appendingPathComponent("profiles.json") }
     private var settingsURL: URL { docsDirectory.appendingPathComponent("settings.json") }
+    private var logsURL: URL { docsDirectory.appendingPathComponent("usage_logs.json") }
 
     init() {
         loadAll()
@@ -54,9 +58,10 @@ final class ChatStore: ObservableObject {
 
     // MARK: - Sessions
 
-    func createNewSession() {
+    func createNewSession(model: String? = nil, systemPrompt: String = "") {
         stopGenerating()
-        let session = ChatSession(model: activeSession?.model ?? settings.defaultModel)
+        let chosenModel = model ?? activeSession?.model ?? settings.defaultModel
+        let session = ChatSession(model: chosenModel, systemPrompt: systemPrompt)
         sessions.insert(session, at: 0)
         activeSessionID = session.id
         saveSessions()
@@ -107,6 +112,15 @@ final class ChatStore: ObservableObject {
         saveSessions()
     }
 
+    func toggleFavoriteModel(_ model: String) {
+        if settings.favoriteModels.contains(model) {
+            settings.favoriteModels.removeAll { $0 == model }
+        } else {
+            settings.favoriteModels.append(model)
+        }
+        saveSettings()
+    }
+
     // MARK: - Messaging & Streaming
 
     func sendMessage(_ rawText: String) {
@@ -152,13 +166,21 @@ final class ChatStore: ObservableObject {
         let apiKey = activeAPIKey ?? ""
         let temperature = settings.temperature
 
+        let promptChars = systemPrompt.count + historySlice.reduce(0) { $0 + $1.content.count }
+
         let assistantMsg = ChatMessage(role: .assistant, content: "", reasoning: nil, model: model)
         sessions[idx].messages.append(assistantMsg)
         let assistantID = assistantMsg.id
 
         isStreaming = true
+        let startTime = Date()
 
         streamTask = Task {
+            var completionChars = 0
+            var succeeded = true
+            var statusCode = 200
+            var errorMsg: String?
+
             do {
                 let stream = AIClient.streamChat(
                     baseURL: baseURL,
@@ -177,13 +199,23 @@ final class ChatStore: ObservableObject {
                     if !chunk.reasoningDelta.isEmpty {
                         let existing = sessions[sIdx].messages[mIdx].reasoning ?? ""
                         sessions[sIdx].messages[mIdx].reasoning = existing + chunk.reasoningDelta
+                        completionChars += chunk.reasoningDelta.count
                     }
                     if !chunk.contentDelta.isEmpty {
                         sessions[sIdx].messages[mIdx].content += chunk.contentDelta
+                        completionChars += chunk.contentDelta.count
                     }
                     sessions[sIdx].updatedAt = Date()
                 }
             } catch {
+                succeeded = false
+                errorMsg = error.localizedDescription
+                if let clientErr = error as? AIClientError {
+                    statusCode = clientErr.statusCode
+                } else {
+                    statusCode = 0
+                }
+
                 if let sIdx = sessions.firstIndex(where: { $0.id == sessionID }),
                    let mIdx = sessions[sIdx].messages.firstIndex(where: { $0.id == assistantID }) {
                     if sessions[sIdx].messages[mIdx].content.isEmpty {
@@ -194,6 +226,19 @@ final class ChatStore: ObservableObject {
                     }
                 }
             }
+
+            let latencyMs = max(1, Int(Date().timeIntervalSince(startTime) * 1000))
+            let logEntry = UsageLogEntry(
+                endpoint: baseURL,
+                model: model,
+                promptChars: promptChars,
+                completionChars: completionChars,
+                latencyMs: latencyMs,
+                statusCode: statusCode,
+                succeeded: succeeded,
+                errorMessage: errorMsg
+            )
+            appendUsageLog(logEntry)
 
             if let sIdx = sessions.firstIndex(where: { $0.id == sessionID }),
                let mIdx = sessions[sIdx].messages.firstIndex(where: { $0.id == assistantID }),
@@ -215,7 +260,7 @@ final class ChatStore: ObservableObject {
         return sessions.isEmpty ? nil : 0
     }
 
-    // MARK: - API Keys & Models
+    // MARK: - API Keys, Models & Logs
 
     func addProfile(name: String, baseURL: String, rawKey: String) {
         let cleanKey = rawKey.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -267,14 +312,37 @@ final class ChatStore: ObservableObject {
         defer { isFetchingModels = false }
 
         do {
-            let models = try await AIClient.fetchModels(baseURL: activeBaseURL, apiKey: activeAPIKey ?? "")
-            settings.cachedModels = models
+            let result = try await AIClient.fetchModels(baseURL: activeBaseURL, apiKey: activeAPIKey ?? "")
+            settings.cachedModels = result.models
+            lastModelsLatencyMs = result.latencyMs
             saveSettings()
-            return models
+            return result.models
         } catch {
             modelError = error.localizedDescription
             return []
         }
+    }
+
+    func testModelLatency(_ model: String) async {
+        do {
+            let ms = try await AIClient.pingModel(baseURL: activeBaseURL, apiKey: activeAPIKey ?? "", model: model)
+            modelLatencies[model] = ms
+        } catch {
+            modelLatencies[model] = -1
+        }
+    }
+
+    func appendUsageLog(_ entry: UsageLogEntry) {
+        usageLogs.insert(entry, at: 0)
+        if usageLogs.count > 300 {
+            usageLogs = Array(usageLogs.prefix(300))
+        }
+        saveLogs()
+    }
+
+    func clearUsageLogs() {
+        usageLogs.removeAll()
+        saveLogs()
     }
 
     // MARK: - Persistence
@@ -292,6 +360,10 @@ final class ChatStore: ObservableObject {
         if let data = try? Data(contentsOf: settingsURL),
            let decoded = try? decoder.decode(AppSettings.self, from: data) {
             settings = decoded
+        }
+        if let data = try? Data(contentsOf: logsURL),
+           let decoded = try? decoder.decode([UsageLogEntry].self, from: data) {
+            usageLogs = decoded
         }
         if settings.endpoints.isEmpty {
             settings.endpoints = EndpointPreset.defaults
@@ -313,6 +385,12 @@ final class ChatStore: ObservableObject {
     func saveSettings() {
         if let data = try? JSONEncoder().encode(settings) {
             try? data.write(to: settingsURL, options: .atomic)
+        }
+    }
+
+    func saveLogs() {
+        if let data = try? JSONEncoder().encode(usageLogs) {
+            try? data.write(to: logsURL, options: .atomic)
         }
     }
 }
