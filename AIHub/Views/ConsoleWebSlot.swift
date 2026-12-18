@@ -31,13 +31,6 @@ struct ConsoleWebSlot: View {
                 .background(AIHubTheme.pageGradient(for: colorScheme))
             }
         }
-        .overlay(alignment: .top) {
-            if manager.isLoading {
-                ProgressView(value: manager.estimatedProgress)
-                    .progressViewStyle(.linear)
-                    .tint(AIHubTheme.accent(for: colorScheme))
-            }
-        }
     }
 }
 

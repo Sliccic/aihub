@@ -211,10 +211,27 @@ private struct MineMenuView: View {
                     }
                     .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
                     .listRowSeparatorTint(AIHubTheme.separator(for: colorScheme))
+
+                    NavigationLink {
+                        RouteBindingsView()
+                    } label: {
+                        HStack(spacing: 12) {
+                            PastelIconBadge(systemName: "link", color: AIHubTheme.iconIndigo)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("页面直达绑定")
+                                    .foregroundStyle(.primary)
+                                Text("已记住 \(manager.routeBindings.count)/\(ConsoleSection.allCases.count) 个页面地址")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
+                    .listRowSeparatorTint(AIHubTheme.separator(for: colorScheme))
                 } header: {
                     Text("显示与会话")
                 } footer: {
-                    Text("页面内支持下拉刷新，以及从屏幕左边缘右滑返回上一页。")
+                    Text("首次打开请先在「工作台」登录；登录后各菜单会自动跳转并记住对应页面地址。支持下拉刷新及左边缘右滑返回。")
                 }
 
                 Section {
@@ -415,6 +432,71 @@ private struct ConsoleDetailWebView: View {
             .onAppear {
                 manager.selectSection(section)
             }
+    }
+}
+
+private struct RouteBindingsView: View {
+    @EnvironmentObject private var manager: ConsoleWebManager
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("当前打开的网页地址")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    Text(manager.currentURL?.absoluteString ?? "https://aihub.dog")
+                        .font(.caption.monospaced())
+                        .textSelection(.enabled)
+                }
+                .padding(.vertical, 2)
+                .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
+            }
+
+            Section {
+                ForEach(ConsoleSection.allCases) { section in
+                    HStack(spacing: 12) {
+                        PastelIconBadge(systemName: section.systemImage, color: section.iconColor)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(section.title)
+                                .font(.body)
+                            Text(manager.routeBindings[section.rawValue] ?? "尚未绑定（将自动尝试匹配菜单）")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        Spacer()
+                        Button("设为当前页") {
+                            manager.bindCurrentURL(to: section)
+                        }
+                        .font(.caption.weight(.medium))
+                        .buttonStyle(.bordered)
+                        .tint(AIHubTheme.accent(for: colorScheme))
+                    }
+                    .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
+                    .listRowSeparatorTint(AIHubTheme.separator(for: colorScheme))
+                }
+            } header: {
+                Text("各模块页面地址")
+            } footer: {
+                Text("如果在网页中已手动进入某个模块但未能自动跳转，点对应行的「设为当前页」即可永久直达。")
+            }
+
+            if !manager.routeBindings.isEmpty {
+                Section {
+                    Button("重置全部页面绑定", role: .destructive) {
+                        manager.clearRouteBindings()
+                    }
+                    .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(AIHubTheme.pageGradient(for: colorScheme).ignoresSafeArea())
+        .navigationTitle("页面直达绑定")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
