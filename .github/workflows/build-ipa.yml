@@ -5,7 +5,12 @@ on:
     branches:
       - main
       - master
+    tags:
+      - 'v*'
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-ipa:
@@ -14,6 +19,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Install XcodeGen
         run: HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
@@ -48,3 +55,40 @@ jobs:
           name: AIHub-unsigned-ipa
           path: AIHub-unsigned.ipa
           retention-days: 30
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          ASSET_NAME="AIHub-${TAG}-unsigned.ipa"
+          cp AIHub-unsigned.ipa "${ASSET_NAME}"
+
+          PREV_TAG=$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)
+          if [ -n "${PREV_TAG}" ]; then
+            CHANGES=$(git log "${PREV_TAG}..${TAG}" --pretty=format:"- %s (\`%h\`)" --no-merges)
+          else
+            CHANGES=$(git log "${TAG}" -n 15 --pretty=format:"- %s (\`%h\`)" --no-merges)
+          fi
+
+          {
+            echo "## AIHub iOS ${TAG}"
+            echo ""
+            echo "### 更新内容"
+            echo "${CHANGES}"
+            echo ""
+            echo "### 安装说明"
+            echo '本安装包为未签名 `.ipa`：'
+            echo "- **普通未越狱设备**：使用 **Sideloadly**、**AltStore** 或 **SideStore** 签名安装"
+            echo "- **TrollStore（巨魔）设备**：直接导入 \`${ASSET_NAME}\` 安装即可"
+          } > release_notes.md
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${ASSET_NAME}" --clobber
+            gh release edit "${TAG}" --title "AIHub ${TAG}" --notes-file release_notes.md
+          else
+            gh release create "${TAG}" "${ASSET_NAME}" \
+              --title "AIHub ${TAG}" \
+              --notes-file release_notes.md
+          fi
