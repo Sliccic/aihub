@@ -47,13 +47,23 @@ final class ConsoleWebManager: NSObject, ObservableObject, WKNavigationDelegate,
         config.allowsInlineMediaPlayback = true
         config.defaultWebpagePreferences.allowsContentJavaScript = true
 
-        // 1) hide the site's own top progress bar
+        // 1) hide the site's own chrome that duplicates the native UI
+        //    (top progress bar, off-canvas sidebar, its hamburger trigger and
+        //    the drawer backdrop) — the app already has its own dock, so the
+        //    website's mobile drawer would only double up.
         // 2) observe SPA route changes and stream the live localStorage
         //    session (auth_token / refresh_token) back to the native layer.
         let injectJS = """
         (function() {
             var style = document.createElement('style');
-            style.textContent = '.navigation-progress-bar { display: none !important; opacity: 0 !important; }';
+            style.textContent = [
+                '.navigation-progress-bar{display:none !important;opacity:0 !important;}',
+                '@media (max-width:1023px){',
+                '  aside.sidebar{display:none !important;}',
+                '  header button[class*="btn-icon"][class*="lg:hidden"]{display:none !important;}',
+                '  div[class*="bg-black/50"][class*="fixed"]{display:none !important;}',
+                '}'
+            ].join('');
             (document.head || document.documentElement).appendChild(style);
 
             function snapshot() {

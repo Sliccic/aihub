@@ -82,6 +82,19 @@ node tools/verify-routes.mjs --offline
 其余页面（供应商大厅、使用记录、订阅购买、订单、发票、工单、返利……）仍在 WebView 里，
 但一律是**精确路由加载**，并且每个原生页面右上角都有 Safari 图标可直接跳到同名网页页做对照。
 
+网页页里 App 会隐藏站点自带的一套导航外壳，避免和原生 Dock 重复：
+
+| 被隐藏的站点元素 | 来源 | 原因 |
+|---|---|---|
+| `.navigation-progress-bar` | 站点顶部进度条 | 与原生加载态重复 |
+| `aside.sidebar`（`<1024px`） | 站点左侧抽屉导航 | App 已有底部 Dock |
+| `header button.btn-icon.lg:hidden`（`<1024px`） | 抽屉的汉堡按钮 | 点了也没东西可开 |
+| `div.fixed.bg-black/50`（`<1024px`） | 抽屉的遮罩层 | 同上 |
+
+选择器来自线上 bundle `AppLayout.vue_...js`：抽屉是 `<aside class="sidebar">`，
+汉堡按钮是 `class="btn-ghost btn-icon shrink-0 lg:hidden"`（`aria-label="common.toggleMenu"`），
+所以只按类名特征隐藏，不改站点 DOM 结构，也就不会影响页面本身的布局和交互。
+
 ### 登录 / 会话是怎么接管的
 
 1. 未登录时点任意原生页 →「前往登录」→ 打开站点自己的 `/login`（验证码、OAuth、2FA、支付回调全部照原样工作）
