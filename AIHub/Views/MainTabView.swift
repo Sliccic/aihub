@@ -32,7 +32,7 @@ struct MainTabView: View {
                 }
                 .tag(ConsoleTab.billing)
 
-            MineMenuView(isDarkMode: $isDarkMode)
+            MineMenuView(isDarkMode: $isDarkMode, selectedTab: $selectedTab)
                 .tabItem {
                     Label(ConsoleTab.mine.title, systemImage: ConsoleTab.mine.systemImage)
                 }
@@ -46,7 +46,7 @@ struct MainTabView: View {
     }
 }
 
-// MARK: - Tab 1 & Tab 2: Native UISegmentedControl in Navigation Toolbar + Full-bleed WebView
+// MARK: - Tab 1 & Tab 2: Centered UISegmentedControl + Full-bleed Console
 
 private struct SegmentedConsoleTab: View {
     @EnvironmentObject private var manager: ConsoleWebManager
@@ -71,21 +71,11 @@ private struct SegmentedConsoleTab: View {
                             }
                         }
                         .pickerStyle(.segmented)
-                        .frame(width: 200)
+                        .frame(width: 210)
                         .onChange(of: currentSection) { next in
                             Haptics.selection()
                             manager.selectSection(next)
                         }
-                    }
-
-                    ToolbarItemGroup(placement: .topBarTrailing) {
-                        Button {
-                            manager.reload()
-                        } label: {
-                            Image(systemName: "arrow.clockwise")
-                        }
-
-                        ConsoleMoreMenu()
                     }
                 }
                 .onAppear {
@@ -98,8 +88,6 @@ private struct SegmentedConsoleTab: View {
 // MARK: - Tab 3: Native InsetGrouped List (Apple Settings / Wallet Style)
 
 private struct BillingMenuView: View {
-    @EnvironmentObject private var manager: ConsoleWebManager
-
     var body: some View {
         NavigationStack {
             List {
@@ -118,11 +106,6 @@ private struct BillingMenuView: View {
             .listStyle(.insetGrouped)
             .navigationTitle("资产")
             .navigationBarTitleDisplayMode(.large)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    ConsoleMoreMenu()
-                }
-            }
         }
     }
 }
@@ -132,6 +115,7 @@ private struct BillingMenuView: View {
 private struct MineMenuView: View {
     @EnvironmentObject private var manager: ConsoleWebManager
     @Binding var isDarkMode: Bool
+    @Binding var selectedTab: ConsoleTab
 
     var body: some View {
         NavigationStack {
@@ -166,7 +150,7 @@ private struct MineMenuView: View {
                     }
                 }
 
-                Section("显示与会话") {
+                Section {
                     HStack(spacing: 12) {
                         SettingsIconBadge(systemName: "moon.fill", color: .indigo)
                         Toggle("深色模式", isOn: $isDarkMode)
@@ -176,6 +160,7 @@ private struct MineMenuView: View {
                     Button {
                         Haptics.selection()
                         manager.loadHome()
+                        selectedTab = .workspace
                     } label: {
                         HStack(spacing: 12) {
                             SettingsIconBadge(systemName: "house.fill", color: AIHubTheme.emerald)
@@ -183,6 +168,22 @@ private struct MineMenuView: View {
                                 .foregroundStyle(.primary)
                         }
                     }
+
+                    Button {
+                        if let url = manager.currentURL ?? URL(string: "https://aihub.dog") {
+                            UIApplication.shared.open(url)
+                        }
+                    } label: {
+                        HStack(spacing: 12) {
+                            SettingsIconBadge(systemName: "safari.fill", color: .blue)
+                            Text("在 Safari 中打开")
+                                .foregroundStyle(.primary)
+                        }
+                    }
+                } header: {
+                    Text("显示与会话")
+                } footer: {
+                    Text("页面内支持下拉刷新，以及从屏幕左边缘右滑返回上一页。")
                 }
 
                 Section {
@@ -253,56 +254,9 @@ private struct ConsoleDetailWebView: View {
         ConsoleWebSlot()
             .navigationTitle(section.title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button {
-                        manager.reload()
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                    }
-
-                    ConsoleMoreMenu()
-                }
-            }
             .onAppear {
                 manager.selectSection(section)
             }
-    }
-}
-
-private struct ConsoleMoreMenu: View {
-    @EnvironmentObject private var manager: ConsoleWebManager
-
-    var body: some View {
-        Menu {
-            if manager.canGoBack {
-                Button {
-                    manager.goBack()
-                } label: {
-                    Label("网页返回上一页", systemImage: "chevron.backward")
-                }
-            }
-            Button {
-                manager.loadHome()
-            } label: {
-                Label("回到控制台首页", systemImage: "house")
-            }
-            Button {
-                if let url = manager.currentURL ?? URL(string: "https://aihub.dog") {
-                    UIApplication.shared.open(url)
-                }
-            } label: {
-                Label("在 Safari 中打开", systemImage: "safari")
-            }
-            Divider()
-            Button(role: .destructive) {
-                manager.clearCacheAndReload()
-            } label: {
-                Label("清除登录与网页缓存", systemImage: "trash")
-            }
-        } label: {
-            Image(systemName: "ellipsis.circle")
-        }
     }
 }
 

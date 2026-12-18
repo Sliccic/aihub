@@ -31,6 +31,9 @@ final class ConsoleWebManager: NSObject, ObservableObject, WKNavigationDelegate,
         super.init()
 
         webView.translatesAutoresizingMaskIntoConstraints = false
+        webView.isOpaque = false
+        webView.backgroundColor = .systemBackground
+        webView.scrollView.backgroundColor = .systemBackground
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
@@ -77,7 +80,6 @@ final class ConsoleWebManager: NSObject, ObservableObject, WKNavigationDelegate,
     }
 
     func goBack() { webView.goBack() }
-    func goForward() { webView.goForward() }
 
     func reload() {
         loadErrorMessage = nil
@@ -104,12 +106,13 @@ final class ConsoleWebManager: NSObject, ObservableObject, WKNavigationDelegate,
     }
 
     private func triggerWebMenuSelection(keywords: [String]) {
-        guard let jsonData = try? JSONSerialization.data(withJSONObject: keywords),
+        guard let host = webView.url?.host?.lowercased(),
+              host == "aihub.dog" || host.hasSuffix(".aihub.dog"),
+              let jsonData = try? JSONSerialization.data(withJSONObject: keywords),
               let jsonArray = String(data: jsonData, encoding: .utf8) else {
             return
         }
 
-        // Attempts to click a matching navigation item inside the loaded console DOM if visible.
         let script = """
         (function() {
             var targets = \(jsonArray);
@@ -138,6 +141,9 @@ final class ConsoleWebManager: NSObject, ObservableObject, WKNavigationDelegate,
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         refreshControl.endRefreshing()
         loadErrorMessage = nil
+        if activeSection != .dashboard {
+            triggerWebMenuSelection(keywords: activeSection.matchKeywords)
+        }
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
