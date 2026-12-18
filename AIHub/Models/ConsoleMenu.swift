@@ -1,17 +1,29 @@
 import SwiftUI
 
 enum AIHubTheme {
-    // Exact tokens extracted from https://aihub.dog CSS & screenshot
+    // Exact tokens extracted from https://aihub.dog CSS & dashboard screenshots
     static let teal = Color(red: 13 / 255, green: 148 / 255, blue: 136 / 255)          // #0D9488
     static let tealBright = Color(red: 20 / 255, green: 184 / 255, blue: 166 / 255)    // #14B8A6
     static let tealDarkHighlight = Color(red: 45 / 255, green: 212 / 255, blue: 191 / 255) // #2DD4BF
     static let tealLightTint = Color(red: 240 / 255, green: 253 / 255, blue: 250 / 255)    // #F0FDFA
     static let brandBlue = Color(red: 3 / 255, green: 110 / 255, blue: 184 / 255)      // #036EB8
-    static let brandCyan = Color(red: 0 / 255, green: 174 / 255, blue: 239 / 255)      // #00AEEF
 
-    static let lightBg = Color(red: 249 / 255, green: 250 / 255, blue: 251 / 255)      // #F9FAFB
+    // Dashboard pastel icon accents (matching screenshot cards)
+    static let iconEmerald = Color(red: 16 / 255, green: 185 / 255, blue: 129 / 255)   // #10B981
+    static let iconBlue = Color(red: 59 / 255, green: 130 / 255, blue: 246 / 255)      // #3B82F6
+    static let iconPurple = Color(red: 139 / 255, green: 92 / 255, blue: 246 / 255)    // #8B5CF6
+    static let iconAmber = Color(red: 245 / 255, green: 158 / 255, blue: 11 / 255)     // #F59E0B
+    static let iconIndigo = Color(red: 99 / 255, green: 102 / 255, blue: 241 / 255)    // #6366F1
+    static let iconSky = Color(red: 14 / 255, green: 165 / 255, blue: 233 / 255)       // #0EA5E9
+    static let iconRose = Color(red: 244 / 255, green: 63 / 255, blue: 94 / 255)       // #F43F5E
+
+    // Mint-aqua soft gradient background sampled from screenshot (#EDF6F6 -> #E1F4F4 -> #F2F8FA)
+    static let lightBgTL = Color(red: 237 / 255, green: 246 / 255, blue: 246 / 255)    // #EDF6F6
+    static let lightBgMid = Color(red: 225 / 255, green: 244 / 255, blue: 244 / 255)   // #E1F4F4
+    static let lightBgBR = Color(red: 242 / 255, green: 248 / 255, blue: 250 / 255)    // #F2F8FA
+
     static let darkBg = Color(red: 2 / 255, green: 6 / 255, blue: 23 / 255)            // #020617
-    static let lightSurface = Color.white                                              // #FFFFFF
+    static let darkBgTint = Color(red: 8 / 255, green: 26 / 255, blue: 38 / 255)        // #081A26
     static let darkSurface = Color(red: 15 / 255, green: 23 / 255, blue: 42 / 255)     // #0F172A
     static let lightBorder = Color(red: 229 / 255, green: 231 / 255, blue: 235 / 255)  // #E5E7EB
     static let darkBorder = Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255)      // #1E293B
@@ -20,12 +32,27 @@ enum AIHubTheme {
         scheme == .dark ? tealDarkHighlight : teal
     }
 
+    static func pageGradient(for scheme: ColorScheme) -> LinearGradient {
+        if scheme == .dark {
+            return LinearGradient(
+                colors: [darkBg, darkBgTint, darkSurface],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+        }
+        return LinearGradient(
+            colors: [lightBgTL, lightBgMid, lightBgBR],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+
     static func pageBackground(for scheme: ColorScheme) -> Color {
-        scheme == .dark ? darkBg : lightBg
+        scheme == .dark ? darkBg : lightBgTL
     }
 
     static func cardBackground(for scheme: ColorScheme) -> Color {
-        scheme == .dark ? darkSurface : lightSurface
+        scheme == .dark ? darkSurface : .white
     }
 
     static func separator(for scheme: ColorScheme) -> Color {
@@ -133,6 +160,18 @@ enum ConsoleSection: String, CaseIterable, Identifiable {
         case .redeem: return "gift"
         case .tickets: return "ticket"
         case .affiliate: return "person.2"
+        }
+    }
+
+    var iconColor: Color {
+        switch self {
+        case .dashboard, .mySubscriptions: return AIHubTheme.iconEmerald
+        case .suppliers, .myOrders: return AIHubTheme.iconBlue
+        case .apiKeys, .tickets: return AIHubTheme.iconSky
+        case .usageLogs, .invoices: return AIHubTheme.iconIndigo
+        case .topUp: return AIHubTheme.iconAmber
+        case .redeem: return AIHubTheme.iconPurple
+        case .affiliate: return AIHubTheme.iconRose
         }
     }
 
