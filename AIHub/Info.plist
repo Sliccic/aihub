@@ -22,17 +22,6 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
-	<key>NSAppTransportSecurity</key>
-	<dict>
-		<key>NSAllowsArbitraryLoadsInWebContent</key>
-		<true/>
-	</dict>
-	<key>NSCameraUsageDescription</key>
-	<string>用于网页内拍照或上传图片</string>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>用于网页内语音输入</string>
-	<key>NSPhotoLibraryUsageDescription</key>
-	<string>用于网页内选择并上传图片</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UIRequiredDeviceCapabilities</key>

@@ -1,33 +1,26 @@
-# AIHub iOS 打包工程（`https://aihub.dog`）
+# AIHub 原生 iOS 客户端（SwiftUI）
 
-这是一个用于将 `https://aihub.dog` 封装为 iOS 原生 `WKWebView` 应用并通过 **GitHub Actions（免费云端 macOS Runner）** 自动编译生成 `.ipa` 的最小工程。
+面向 `https://aihub.dog`（AIHub API Gateway）打造的**纯原生 SwiftUI iOS 应用**，并通过 **GitHub Actions（免费云端 macOS Runner）** 自动编译生成 `.ipa`。
 
-## 功能特性
+## 核心原生功能
 
-- 启动全屏加载 `https://aihub.dog`
-- 支持右滑返回、左滑前进手势
-- 支持下拉刷新与顶部加载进度条
-- 支持 `target="_blank"` / 弹窗链接、JavaScript 弹窗（alert / confirm / prompt）
-- 内置网络加载失败重试页面
-- 已生成 1024×1024 应用图标（可随时替换 `AIHub/Assets.xcassets/AppIcon.appiconset/AppIcon.png`）
+- **原生流式对话（Chat）**：
+  - 基于 SwiftUI 原生气泡界面、SSE 流式实时输出与思考过程折叠展示
+  - 多会话管理与本地持久化存储、系统提示词（System Prompt）与 Temperature / 上下文长度调节
+  - 从 `/v1/models` 动态拉取站点模型列表并支持搜索与自定义模型 ID
+  - 支持消息复制、中断生成、重新生成
+- **密钥与端点管理（Keys）**：
+  - 使用 iOS **Keychain** 安全存储多组 API Key，支持一键粘贴与切换
+  - 预置 `https://aihub.dog`（优化端点）与 `https://aihub.top`（主站端点），支持自定义端点与一键连通性测试
+- **控制台入口（Console）**：
+  - 内置 `SFSafariViewController` 一键直达 `https://aihub.dog` 控制台与 `https://aihub.top/tutorial` 文档，方便完成登录、充值、创建令牌并回到原生对话页使用
 
-## 使用步骤（生成 `.ipa`）
+## 构建 `.ipa`
 
-1. 在 GitHub 上新建一个仓库（公开或私有均可，GitHub 免费账户每月均包含一定额度的 Actions 时长）。
-2. 将本文件夹内的所有文件（注意包含隐藏目录 `.github/`）提交并推送到 GitHub 仓库的 `main` 或 `master` 分支：
-   ```bash
-   git init
-   git add .
-   git commit -m "init AIHub iOS wrapper"
-   git branch -M main
-   git remote add origin <你的仓库地址>
-   git push -u origin main
-   ```
-3. 打开 GitHub 仓库页面的 **Actions** 标签页，等待 `Build Unsigned iOS IPA` 工作流运行完成（也可点击 **Run workflow** 手动触发）。
-4. 运行成功后，在工作流详情页底部的 **Artifacts** 中下载 `AIHub-unsigned-ipa`，解压即可得到 `AIHub-unsigned.ipa`。
+每次推送到 `main` 分支（或在 GitHub 仓库的 **Actions** 页手动点击 **Run workflow**），工作流会自动执行 `xcodegen generate` 与 `xcodebuild` 打包生成 `AIHub-unsigned.ipa`，在运行详情页底部的 **Artifacts** 中下载 `AIHub-unsigned-ipa` 即可。
 
-## 如何安装到 iPhone
+## 安装方式
 
-编译产物为**未签名 `.ipa`**：
-- **普通未越狱设备**：使用电脑端 **Sideloadly** 或 **AltStore / SideStore**（用自己的 Apple ID 自签后安装，免费 Apple ID 每 7 天需续签一次）。
-- **支持 TrollStore（巨魔）的设备**：直接用 TrollStore 导入 `AIHub-unsigned.ipa` 安装，永久有效。
+编译产物为未签名 `.ipa`：
+- **普通未越狱设备**：使用 **Sideloadly** 或 **AltStore / SideStore** 签名安装
+- **支持 TrollStore（巨魔）的设备**：直接导入安装即可
