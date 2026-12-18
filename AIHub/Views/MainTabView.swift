@@ -38,7 +38,7 @@ struct MainTabView: View {
                 }
                 .tag(ConsoleTab.mine)
         }
-        .tint(isDarkMode ? AIHubTheme.tealBright : AIHubTheme.teal)
+        .tint(isDarkMode ? AIHubTheme.tealDarkHighlight : AIHubTheme.teal)
         .preferredColorScheme(isDarkMode ? .dark : .light)
         .onChange(of: selectedTab) { _ in
             Haptics.selection()
@@ -64,7 +64,7 @@ private struct SegmentedConsoleTab: View {
         NavigationStack {
             ConsoleWebSlot()
                 .navigationBarTitleDisplayMode(.inline)
-                .toolbarBackground(AIHubTheme.cardBackground(for: colorScheme).opacity(0.92), for: .navigationBar)
+                .toolbarBackground(AIHubTheme.cardBackground(for: colorScheme).opacity(0.94), for: .navigationBar)
                 .toolbarBackground(.visible, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .principal) {
@@ -88,7 +88,7 @@ private struct SegmentedConsoleTab: View {
     }
 }
 
-// MARK: - Tab 3: Native InsetGrouped List with AIHub Website Palette
+// MARK: - Tab 3: Native InsetGrouped List with AIHub Teal/White/Slate Palette
 
 private struct BillingMenuView: View {
     @Environment(\.colorScheme) private var colorScheme
@@ -121,7 +121,7 @@ private struct BillingMenuView: View {
     }
 }
 
-// MARK: - Tab 4: Native InsetGrouped Account & Preferences with AIHub BrandLogo & Palette
+// MARK: - Tab 4: Native InsetGrouped Account & Preferences
 
 private struct MineMenuView: View {
     @EnvironmentObject private var manager: ConsoleWebManager
@@ -176,7 +176,7 @@ private struct MineMenuView: View {
 
                 Section {
                     HStack(spacing: 12) {
-                        SettingsIconBadge(systemName: "moon.fill", color: .indigo)
+                        WebsiteIconBadge(systemName: "moon")
                         Toggle("深色模式", isOn: $isDarkMode)
                             .tint(AIHubTheme.accent(for: colorScheme))
                     }
@@ -189,7 +189,7 @@ private struct MineMenuView: View {
                         selectedTab = .workspace
                     } label: {
                         HStack(spacing: 12) {
-                            SettingsIconBadge(systemName: "house.fill", color: AIHubTheme.teal)
+                            WebsiteIconBadge(systemName: "house")
                             Text("回到控制台首页")
                                 .foregroundStyle(.primary)
                         }
@@ -203,7 +203,7 @@ private struct MineMenuView: View {
                         }
                     } label: {
                         HStack(spacing: 12) {
-                            SettingsIconBadge(systemName: "safari.fill", color: AIHubTheme.brandBlue)
+                            WebsiteIconBadge(systemName: "safari")
                             Text("在 Safari 中打开")
                                 .foregroundStyle(.primary)
                         }
@@ -221,7 +221,7 @@ private struct MineMenuView: View {
                         manager.clearCacheAndReload()
                     } label: {
                         HStack(spacing: 12) {
-                            SettingsIconBadge(systemName: "trash.fill", color: .red)
+                            WebsiteIconBadge(systemName: "trash", isDestructive: true)
                             Text("清除登录与网页缓存")
                         }
                     }
@@ -237,7 +237,7 @@ private struct MineMenuView: View {
     }
 }
 
-// MARK: - Apple-HIG Reusable Components
+// MARK: - Website-Aligned Reusable Components
 
 private struct SectionNavRow: View {
     let item: ConsoleSection
@@ -247,7 +247,7 @@ private struct SectionNavRow: View {
             ConsoleDetailWebView(section: item)
         } label: {
             HStack(spacing: 12) {
-                SettingsIconBadge(systemName: item.systemImage, color: item.badgeColor)
+                WebsiteIconBadge(systemName: item.systemImage)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.title)
@@ -263,18 +263,26 @@ private struct SectionNavRow: View {
     }
 }
 
-private struct SettingsIconBadge: View {
+private struct WebsiteIconBadge: View {
+    @Environment(\.colorScheme) private var colorScheme
     let systemName: String
-    let color: Color
+    var isDestructive: Bool = false
 
     var body: some View {
-        RoundedRectangle(cornerRadius: 7, style: .continuous)
-            .fill(color.gradient)
-            .frame(width: 29, height: 29)
+        let bg = isDestructive
+            ? Color.red.opacity(colorScheme == .dark ? 0.22 : 0.10)
+            : AIHubTheme.activePill(for: colorScheme)
+        let fg = isDestructive
+            ? Color.red
+            : AIHubTheme.accent(for: colorScheme)
+
+        RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .fill(bg)
+            .frame(width: 30, height: 30)
             .overlay(
                 Image(systemName: systemName)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(fg)
             )
     }
 }
@@ -288,7 +296,7 @@ private struct ConsoleDetailWebView: View {
         ConsoleWebSlot()
             .navigationTitle(section.title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(AIHubTheme.cardBackground(for: colorScheme).opacity(0.92), for: .navigationBar)
+            .toolbarBackground(AIHubTheme.cardBackground(for: colorScheme).opacity(0.94), for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .onAppear {
                 manager.selectSection(section)

@@ -1,21 +1,23 @@
 import SwiftUI
 
 enum AIHubTheme {
-    // Exact colors extracted from https://aihub.dog stylesheet
-    static let teal = Color(red: 13 / 255, green: 148 / 255, blue: 136 / 255)        // #0D9488
-    static let tealBright = Color(red: 20 / 255, green: 184 / 255, blue: 166 / 255) // #14B8A6
-    static let tealLightTint = Color(red: 240 / 255, green: 253 / 255, blue: 250 / 255) // #F0FDFA
-    static let brandBlue = Color(red: 3 / 255, green: 110 / 255, blue: 184 / 255)   // #036EB8
+    // Exact tokens extracted from https://aihub.dog CSS & screenshot
+    static let teal = Color(red: 13 / 255, green: 148 / 255, blue: 136 / 255)          // #0D9488
+    static let tealBright = Color(red: 20 / 255, green: 184 / 255, blue: 166 / 255)    // #14B8A6
+    static let tealDarkHighlight = Color(red: 45 / 255, green: 212 / 255, blue: 191 / 255) // #2DD4BF
+    static let tealLightTint = Color(red: 240 / 255, green: 253 / 255, blue: 250 / 255)    // #F0FDFA
+    static let brandBlue = Color(red: 3 / 255, green: 110 / 255, blue: 184 / 255)      // #036EB8
+    static let brandCyan = Color(red: 0 / 255, green: 174 / 255, blue: 239 / 255)      // #00AEEF
 
-    static let lightBg = Color(red: 249 / 255, green: 250 / 255, blue: 251 / 255)   // #F9FAFB
-    static let darkBg = Color(red: 2 / 255, green: 6 / 255, blue: 23 / 255)         // #020617
-    static let lightSurface = Color.white                                           // #FFFFFF
-    static let darkSurface = Color(red: 15 / 255, green: 23 / 255, blue: 42 / 255)  // #0F172A
-    static let lightBorder = Color(red: 229 / 255, green: 231 / 255, blue: 235 / 255) // #E5E7EB
-    static let darkBorder = Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255)   // #1E293B
+    static let lightBg = Color(red: 249 / 255, green: 250 / 255, blue: 251 / 255)      // #F9FAFB
+    static let darkBg = Color(red: 2 / 255, green: 6 / 255, blue: 23 / 255)            // #020617
+    static let lightSurface = Color.white                                              // #FFFFFF
+    static let darkSurface = Color(red: 15 / 255, green: 23 / 255, blue: 42 / 255)     // #0F172A
+    static let lightBorder = Color(red: 229 / 255, green: 231 / 255, blue: 235 / 255)  // #E5E7EB
+    static let darkBorder = Color(red: 30 / 255, green: 41 / 255, blue: 59 / 255)      // #1E293B
 
     static func accent(for scheme: ColorScheme) -> Color {
-        scheme == .dark ? tealBright : teal
+        scheme == .dark ? tealDarkHighlight : teal
     }
 
     static func pageBackground(for scheme: ColorScheme) -> Color {
@@ -31,11 +33,9 @@ enum AIHubTheme {
     }
 
     static func activePill(for scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(red: 19 / 255, green: 78 / 255, blue: 74 / 255).opacity(0.25) : tealLightTint
-    }
-
-    static var primaryGradient: LinearGradient {
-        LinearGradient(colors: [tealBright, teal], startPoint: .leading, endPoint: .trailing)
+        scheme == .dark
+            ? Color(red: 19 / 255, green: 78 / 255, blue: 74 / 255).opacity(0.32)
+            : tealLightTint
     }
 }
 
@@ -122,29 +122,17 @@ enum ConsoleSection: String, CaseIterable, Identifiable {
 
     var systemImage: String {
         switch self {
-        case .dashboard: return "square.grid.2x2.fill"
-        case .suppliers: return "storefront.fill"
-        case .apiKeys: return "key.fill"
-        case .usageLogs: return "chart.bar.fill"
-        case .mySubscriptions: return "creditcard.fill"
-        case .topUp: return "yensign"
-        case .myOrders: return "doc.text.fill"
-        case .invoices: return "newspaper.fill"
-        case .redeem: return "gift.fill"
-        case .tickets: return "ticket.fill"
-        case .affiliate: return "person.2.fill"
-        }
-    }
-
-    var badgeColor: Color {
-        switch self {
-        case .dashboard, .mySubscriptions: return AIHubTheme.teal
-        case .suppliers, .apiKeys: return AIHubTheme.brandBlue
-        case .usageLogs, .invoices: return AIHubTheme.tealBright
-        case .topUp: return .orange
-        case .myOrders, .tickets: return .indigo
-        case .redeem: return .pink
-        case .affiliate: return .purple
+        case .dashboard: return "square.grid.2x2"
+        case .suppliers: return "storefront"
+        case .apiKeys: return "key"
+        case .usageLogs: return "chart.bar"
+        case .mySubscriptions: return "creditcard"
+        case .topUp: return "yensign.circle"
+        case .myOrders: return "doc.text"
+        case .invoices: return "newspaper"
+        case .redeem: return "gift"
+        case .tickets: return "ticket"
+        case .affiliate: return "person.2"
         }
     }
 
