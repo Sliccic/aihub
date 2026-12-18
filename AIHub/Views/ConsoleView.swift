@@ -2,27 +2,48 @@ import SwiftUI
 import UIKit
 import WebKit
 
-struct ConsoleWebTabView: View {
-    @EnvironmentObject private var store: ChatStore
-    @Binding var selectedTab: Int
-
+struct ConsoleView: View {
     @StateObject private var webModel = ConsoleWebViewModel()
-    @State private var showImportSheet: Bool = false
-    @State private var clipboardKeyCandidate: String = ""
-    @State private var showGuideAlert: Bool = false
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
+            ZStack {
+                ConsoleWebViewRepresentable(
+                    model: webModel,
+                    initialURL: URL(string: "https://aihub.dog")!
+                )
+                .ignoresSafeArea(.container, edges: .bottom)
+
+                if let err = webModel.loadErrorMessage {
+                    VStack(spacing: 14) {
+                        Image(systemName: "wifi.exclamationmark")
+                            .font(.system(size: 36))
+                            .foregroundStyle(.secondary)
+                        Text("控制台加载失败")
+                            .font(.headline)
+                        Text(err)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 24)
+                        Button("重新加载") {
+                            webModel.reloadOrHome()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(Color(red: 0.01, green: 0.43, blue: 0.72))
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(Color(.systemBackground))
+                }
+            }
+            .overlay(alignment: .top) {
                 if webModel.isLoading {
                     ProgressView(value: webModel.estimatedProgress)
                         .progressViewStyle(.linear)
                         .tint(Color(red: 0.01, green: 0.43, blue: 0.72))
                 }
-
-                ConsoleWebViewRepresentable(model: webModel, initialURL: URL(string: "https://aihub.dog")!)
             }
-            .navigationTitle("AIHub 控制台")
+            .navigationTitle("AIHub")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItemGroup(placement: .topBarLeading) {
@@ -43,14 +64,6 @@ struct ConsoleWebTabView: View {
 
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button {
-                        let clip = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                        clipboardKeyCandidate = clip
-                        showImportSheet = true
-                    } label: {
-                        Label("导入Key", systemImage: "key.viewfinder")
-                    }
-
-                    Button {
                         webModel.reload()
                     } label: {
                         Image(systemName: "arrow.clockwise")
@@ -60,43 +73,25 @@ struct ConsoleWebTabView: View {
                         Button {
                             webModel.loadURL(URL(string: "https://aihub.dog")!)
                         } label: {
-                            Label("回到首页 (aihub.dog)", systemImage: "house")
+                            Label("回到控制台首页", systemImage: "house")
                         }
                         Button {
-                            webModel.loadURL(URL(string: "https://aihub.top/tutorial")!)
-                        } label: {
-                            Label("打开接入教程", systemImage: "book")
-                        }
-                        Button {
-                            showGuideAlert = true
-                        } label: {
-                            Label("控制台全部模块说明", systemImage: "list.bullet.rectangle")
-                        }
-                        Divider()
-                        Button {
-                            if let url = webModel.currentURL {
+                            if let url = webModel.currentURL ?? URL(string: "https://aihub.dog") {
                                 UIApplication.shared.open(url)
                             }
                         } label: {
                             Label("在 Safari 中打开", systemImage: "safari")
                         }
+                        Divider()
                         Button(role: .destructive) {
                             webModel.clearWebCache()
                         } label: {
-                            Label("清除网页缓存", systemImage: "trash")
+                            Label("清除登录与网页缓存", systemImage: "trash")
                         }
                     } label: {
                         Image(systemName: "ellipsis.circle")
                     }
                 }
-            }
-            .sheet(isPresented: $showImportSheet) {
-                AddAPIKeySheet(prefilledKey: clipboardKeyCandidate)
-            }
-            .alert("控制台包含全部 11 项功能", isPresented: $showGuideAlert) {
-                Button("知道了", role: .cancel) {}
-            } message: {
-                Text("通过网页左上角菜单可直达：仪表盘、供应商大厅、API 密钥、支持工单、使用记录、我的订阅、充值/订阅、我的订单、自助发票、兑换、邀请返利。\n\n在「API 密钥」页面复制令牌后，点击本页右上角钥匙图标即可一键导入原生对话。")
             }
         }
     }
@@ -109,14 +104,29 @@ final class ConsoleWebViewModel: ObservableObject {
     @Published var isLoading: Bool = false
     @Published var estimatedProgress: Double = 0
     @Published var currentURL: URL?
+    @Published var loadErrorMessage: String?
 
     weak var webView: WKWebView?
 
     func goBack() { webView?.goBack() }
     func goForward() { webView?.goForward() }
-    func reload() { webView?.reload() }
+
+    func reload() {
+        loadErrorMessage = nil
+        webView?.reload()
+    }
+
+    func reloadOrHome() {
+        loadErrorMessage = nil
+        if webView?.url != nil {
+            webView?.reload()
+        } else {
+            loadURL(URL(string: "https://aihub.dog")!)
+        }
+    }
 
     func loadURL(_ url: URL) {
+        loadErrorMessage = nil
         webView?.load(URLRequest(url: url))
     }
 
@@ -124,7 +134,7 @@ final class ConsoleWebViewModel: ObservableObject {
         let types = WKWebsiteDataStore.allWebsiteDataTypes()
         WKWebsiteDataStore.default().removeData(ofTypes: types, modifiedSince: .distantPast) { [weak self] in
             Task { @MainActor in
-                self?.reload()
+                self?.loadURL(URL(string: "https://aihub.dog")!)
             }
         }
     }
@@ -171,6 +181,7 @@ final class ConsoleWebHostController: UIViewController, WKNavigationDelegate, WK
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        view.backgroundColor = .systemBackground
 
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
@@ -182,6 +193,7 @@ final class ConsoleWebHostController: UIViewController, WKNavigationDelegate, WK
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
+        webView.scrollView.bounces = true
 
         refreshControl.addTarget(self, action: #selector(handleRefresh), for: .valueChanged)
         webView.scrollView.refreshControl = refreshControl
@@ -221,14 +233,29 @@ final class ConsoleWebHostController: UIViewController, WKNavigationDelegate, WK
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         refreshControl.endRefreshing()
+        Task { @MainActor in
+            model.loadErrorMessage = nil
+        }
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
         refreshControl.endRefreshing()
+        handleError(error)
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         refreshControl.endRefreshing()
+        handleError(error)
+    }
+
+    private func handleError(_ error: Error) {
+        let nsError = error as NSError
+        if nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled {
+            return
+        }
+        Task { @MainActor in
+            model.loadErrorMessage = error.localizedDescription
+        }
     }
 
     func webView(
