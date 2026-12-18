@@ -5,52 +5,55 @@ struct MainTabView: View {
     @EnvironmentObject private var manager: ConsoleWebManager
     @AppStorage("aihub_dark_mode") private var isDarkMode: Bool = false
     @State private var selectedTab: ConsoleTab = .workspace
+    @Namespace private var dockNamespace
+
+    private var activeScheme: ColorScheme {
+        isDarkMode ? .dark : .light
+    }
 
     var body: some View {
-        TabView(selection: $selectedTab) {
-            SegmentedConsoleTab(
-                sections: ConsoleSection.workspaceItems,
-                initialSection: .dashboard
-            )
-            .tabItem {
-                Label(ConsoleTab.workspace.title, systemImage: ConsoleTab.workspace.systemImage)
-            }
-            .tag(ConsoleTab.workspace)
+        ZStack {
+            AIHubTheme.pageGradient(for: activeScheme)
+                .ignoresSafeArea()
 
-            SegmentedConsoleTab(
-                sections: ConsoleSection.apiItems,
-                initialSection: .apiKeys
-            )
-            .tabItem {
-                Label(ConsoleTab.api.title, systemImage: ConsoleTab.api.systemImage)
-            }
-            .tag(ConsoleTab.api)
-
-            BillingMenuView()
-                .tabItem {
-                    Label(ConsoleTab.billing.title, systemImage: ConsoleTab.billing.systemImage)
+            Group {
+                switch selectedTab {
+                case .workspace:
+                    SegmentedConsoleTab(
+                        sections: ConsoleSection.workspaceItems,
+                        initialSection: .dashboard
+                    )
+                case .api:
+                    SegmentedConsoleTab(
+                        sections: ConsoleSection.apiItems,
+                        initialSection: .apiKeys
+                    )
+                case .billing:
+                    BillingMenuView()
+                case .mine:
+                    MineMenuView(isDarkMode: $isDarkMode, selectedTab: $selectedTab)
                 }
-                .tag(ConsoleTab.billing)
-
-            MineMenuView(isDarkMode: $isDarkMode, selectedTab: $selectedTab)
-                .tabItem {
-                    Label(ConsoleTab.mine.title, systemImage: ConsoleTab.mine.systemImage)
-                }
-                .tag(ConsoleTab.mine)
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                LiquidGlassTabDock(
+                    selectedTab: $selectedTab,
+                    namespace: dockNamespace
+                )
+            }
         }
         .tint(isDarkMode ? AIHubTheme.tealDarkHighlight : AIHubTheme.teal)
-        .preferredColorScheme(isDarkMode ? .dark : .light)
+        .preferredColorScheme(activeScheme)
         .onChange(of: selectedTab) { _ in
             Haptics.selection()
         }
     }
 }
 
-// MARK: - Tab 1 & Tab 2: Centered UISegmentedControl + Full-bleed Console
+// MARK: - Tab 1 & Tab 2: Floating Liquid Glass Segmented Pill + Seamless Console
 
 private struct SegmentedConsoleTab: View {
     @EnvironmentObject private var manager: ConsoleWebManager
-    @Environment(\.colorScheme) private var colorScheme
+    @Namespace private var segNamespace
 
     let sections: [ConsoleSection]
     @State private var currentSection: ConsoleSection
@@ -61,34 +64,31 @@ private struct SegmentedConsoleTab: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ConsoleWebSlot()
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbarBackground(AIHubTheme.cardBackground(for: colorScheme).opacity(0.92), for: .navigationBar)
-                .toolbarBackground(.visible, for: .navigationBar)
-                .toolbar {
-                    ToolbarItem(placement: .principal) {
-                        Picker("", selection: $currentSection) {
-                            ForEach(sections) { section in
-                                Text(section.shortTitle).tag(section)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        .frame(width: 210)
-                        .onChange(of: currentSection) { next in
-                            Haptics.selection()
-                            manager.selectSection(next)
-                        }
-                    }
+        ConsoleWebSlot()
+            .safeAreaInset(edge: .top, spacing: 0) {
+                HStack {
+                    Spacer()
+                    LiquidGlassSegmentedPill(
+                        sections: sections,
+                        selection: $currentSection,
+                        namespace: segNamespace
+                    )
+                    Spacer()
                 }
-                .onAppear {
-                    manager.selectSection(currentSection)
-                }
-        }
+                .padding(.top, 4)
+                .padding(.bottom, 8)
+            }
+            .onAppear {
+                manager.selectSection(currentSection)
+            }
+            .onChange(of: currentSection) { next in
+                Haptics.selection()
+                manager.selectSection(next)
+            }
     }
 }
 
-// MARK: - Tab 3: Native InsetGrouped List with Pastel-Vivid Dashboard Icons
+// MARK: - Tab 3: Native InsetGrouped List flowing under Liquid Glass Dock
 
 private struct BillingMenuView: View {
     @Environment(\.colorScheme) private var colorScheme
@@ -114,9 +114,10 @@ private struct BillingMenuView: View {
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
-            .background(AIHubTheme.pageGradient(for: colorScheme).ignoresSafeArea())
+            .background(Color.clear)
             .navigationTitle("资产")
             .navigationBarTitleDisplayMode(.large)
+            .toolbarBackground(.hidden, for: .navigationBar)
         }
     }
 }
@@ -230,14 +231,136 @@ private struct MineMenuView: View {
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
-            .background(AIHubTheme.pageGradient(for: colorScheme).ignoresSafeArea())
+            .background(Color.clear)
             .navigationTitle("我的")
             .navigationBarTitleDisplayMode(.large)
+            .toolbarBackground(.hidden, for: .navigationBar)
         }
     }
 }
 
-// MARK: - Website Pastel-Vivid Icon Badges
+// MARK: - Apple Liquid Glass Floating Components
+
+private struct LiquidGlassSegmentedPill: View {
+    @Environment(\.colorScheme) private var colorScheme
+    let sections: [ConsoleSection]
+    @Binding var selection: ConsoleSection
+    let namespace: Namespace.ID
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(sections) { section in
+                let isSelected = selection == section
+                Button {
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) {
+                        selection = section
+                    }
+                } label: {
+                    Text(section.shortTitle)
+                        .font(.subheadline.weight(isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? AIHubTheme.accent(for: colorScheme) : Color.primary.opacity(0.68))
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 8)
+                        .background {
+                            if isSelected {
+                                Capsule()
+                                    .fill(colorScheme == .dark ? Color.white.opacity(0.14) : Color.white.opacity(0.88))
+                                    .overlay(
+                                        Capsule()
+                                            .strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.22 : 0.95), lineWidth: 0.8)
+                                    )
+                                    .shadow(color: Color.black.opacity(0.06), radius: 6, x: 0, y: 2)
+                                    .matchedGeometryEffect(id: "segHighlight", in: namespace)
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(4)
+        .liquidGlassCapsule(colorScheme: colorScheme)
+    }
+}
+
+private struct LiquidGlassTabDock: View {
+    @Environment(\.colorScheme) private var colorScheme
+    @Binding var selectedTab: ConsoleTab
+    let namespace: Namespace.ID
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(ConsoleTab.allCases) { tab in
+                let isSelected = selectedTab == tab
+                Button {
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.78)) {
+                        selectedTab = tab
+                    }
+                } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: tab.systemImage)
+                            .font(.system(size: 18, weight: isSelected ? .semibold : .regular))
+                        Text(tab.title)
+                            .font(.system(size: 10, weight: isSelected ? .semibold : .medium))
+                    }
+                    .foregroundStyle(isSelected ? AIHubTheme.accent(for: colorScheme) : Color.primary.opacity(0.55))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background {
+                        if isSelected {
+                            Capsule()
+                                .fill(colorScheme == .dark ? Color.white.opacity(0.14) : Color.white.opacity(0.82))
+                                .overlay(
+                                    Capsule()
+                                        .strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.22 : 0.95), lineWidth: 0.8)
+                                )
+                                .shadow(color: AIHubTheme.teal.opacity(0.10), radius: 8, x: 0, y: 2)
+                                .matchedGeometryEffect(id: "dockHighlight", in: namespace)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(5)
+        .liquidGlassCapsule(colorScheme: colorScheme)
+        .padding(.horizontal, 18)
+        .padding(.top, 6)
+        .padding(.bottom, 6)
+    }
+}
+
+private extension View {
+    func liquidGlassCapsule(colorScheme: ColorScheme) -> some View {
+        self
+            .background {
+                Capsule()
+                    .fill(.ultraThinMaterial)
+                    .overlay(
+                        Capsule()
+                            .fill(Color.white.opacity(colorScheme == .dark ? 0.05 : 0.32))
+                    )
+            }
+            .overlay {
+                Capsule()
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(colorScheme == .dark ? 0.28 : 0.92),
+                                Color.white.opacity(colorScheme == .dark ? 0.06 : 0.28),
+                                AIHubTheme.accent(for: colorScheme).opacity(colorScheme == .dark ? 0.20 : 0.14)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1
+                    )
+            }
+            .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.45 : 0.08), radius: 18, x: 0, y: 8)
+            .shadow(color: AIHubTheme.teal.opacity(colorScheme == .dark ? 0.12 : 0.07), radius: 6, x: 0, y: 2)
+    }
+}
+
+// MARK: - Website Pastel-Vivid Icon Badges & Detail View
 
 private struct SectionNavRow: View {
     let item: ConsoleSection
@@ -282,15 +405,13 @@ private struct PastelIconBadge: View {
 
 private struct ConsoleDetailWebView: View {
     @EnvironmentObject private var manager: ConsoleWebManager
-    @Environment(\.colorScheme) private var colorScheme
     let section: ConsoleSection
 
     var body: some View {
         ConsoleWebSlot()
             .navigationTitle(section.title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(AIHubTheme.cardBackground(for: colorScheme).opacity(0.92), for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
             .onAppear {
                 manager.selectSection(section)
             }

@@ -7,9 +7,6 @@ struct ConsoleWebSlot: View {
 
     var body: some View {
         ZStack {
-            AIHubTheme.pageBackground(for: colorScheme)
-                .ignoresSafeArea()
-
             WebSlotRepresentable(manager: manager)
 
             if let err = manager.loadErrorMessage {
@@ -31,7 +28,7 @@ struct ConsoleWebSlot: View {
                     .tint(AIHubTheme.accent(for: colorScheme))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(AIHubTheme.pageBackground(for: colorScheme))
+                .background(AIHubTheme.pageGradient(for: colorScheme))
             }
         }
         .overlay(alignment: .top) {
