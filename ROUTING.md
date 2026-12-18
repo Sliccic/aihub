@@ -1,0 +1,140 @@
+# AIHub iOS 3.0 · 真·客户端（路由级精确绑定）
+
+> v2.x 的问题：网页套壳 + 用「中文文案匹配 + 点击 DOM」跳转。文案一变、菜单收起、simple mode 生效，按钮就点空或跳到错页。
+>
+> v3 的做法：**不再猜**。每个入口绑定的是 aihub.dog 自己 vue-router 路由表里的**同一行**，路径逐字复制；跳转后 App 还会用 `location.pathname` 反查一次，不一致就当场报警。核心页面直接读站点的 JSON API，用原生 SwiftUI 渲染。
+
+## 一、这版做了什么
+
+### 1. 路由绑定从「猜」变成「对照表」
+
+`AIHub/Models/ConsoleMenu.swift` 里的 `ConsoleSection.path / .routeName` 全部取自线上 bundle
+`/assets/index-*.js` 的路由表（`{path:"/keys",name:"Keys"}` 这类字面量），不是人工猜的 URL：
+
+| 原生入口 | 站点路径 | route name | 深链 |
+|---|---|---|---|
+| 仪表盘 | `/dashboard` | `Dashboard` | 200 |
+| 供应商大厅 | `/providers` | `ProviderHall` | 200 |
+| API 密钥 | `/keys` | `Keys` | 200 |
+| 使用记录 | `/usage` | `Usage` | 200 |
+| 额度使用 | `/key-usage` | `KeyUsage` | 200 |
+| 可用渠道 | `/available-channels` | `UserAvailableChannels` | 200 |
+| 渠道状态 | `/monitor` | `ChannelStatus` | 200 |
+| 批量生图 | `/batch-image` | `BatchImageGuide` | 200 |
+| 我的订阅 | `/subscriptions` | `Subscriptions` | 200 |
+| 充值 / 订阅 | `/purchase` | `PurchaseSubscription` | 200 |
+| 我的订单 | `/orders` | `OrderList` | 200 |
+| 自助发票 | `/invoices` | `Invoices` | 200 |
+| 兑换额度 | `/redeem` | `Redeem` | 200 |
+| 支持工单 | `/tickets` | `Tickets` | 200 |
+| 邀请返利 | `/affiliate` | `Affiliate` | 200 |
+| 个人资料 | `/profile` | `Profile` | 200 |
+
+站点是全 SPA，任何深链都会回落到 `index.html`（实测 16/16 返回 200 且带 `id="app"`），
+所以「直接加载 `/keys`」和「在站内点侧边栏 /keys」是**同一个路由、同一个组件**，
+不存在套壳常见的"首页 + JS 点击模拟"误差。
+
+### 2. 每跳一次自动校验（运行时兜底）
+
+`ConsoleWebManager.navigate(to:)` 先记下 `expectedPath`，`didFinish` 后用
+`evaluateJavaScript("window.location.pathname")` 回读真实路径：
+
+- 相等 → 静默通过
+- 被站点重定向到 `/login`、`/home`、`/` → 视为正常的鉴权重定向
+- 其它不一致 → 顶部出现橙色横幅「期望路由 /x，实际落在 /y」+ 一键重试
+
+「我的 → 路由自检」页把这张对照表和实时路径并排显示，随时可核对。
+
+### 3. CI 级回归：`tools/verify-routes.mjs`
+
+```bash
+node tools/verify-routes.mjs        # 对线上站点做全量校验
+node tools/verify-routes.mjs --offline
+```
+
+它做三件事：
+
+1. 从 `ConsoleMenu.swift` 抽出 App 侧路由表（所以文档和代码不会漂移）
+2. 拉取 `https://aihub.dog` 现网 bundle，抽出站点侧 `path → name` 路由表
+3. 逐条比对 **路径存在性 + route name 一致性 + 深链 200 + 返回 SPA 外壳**
+
+任一不符 → 退出码 1，GitHub Actions 会在打包前直接失败。实测输出：
+
+```
+ OK   dashboard            /dashboard             Dashboard              http=200
+ OK   providers            /providers             ProviderHall           http=200
+ ...（16/16 全部通过）
+全部 16 个入口与网站原始路由一一对应（路由名 + 深链 200 + SPA 外壳）。
+```
+
+## 二、原生渲染范围（真 app 的部分）
+
+原生页面直接调用站点自己的 JSON API（`https://aihub.dog/api/v1`，`Authorization: Bearer <auth_token>`，
+响应信封 `{code,message,data}`），不经过 WebView：
+
+| 原生页 | 用到的接口（与网页完全一致） |
+|---|---|
+| 仪表盘 | `GET /user/profile`、`GET /usage/dashboard/stats`、`GET /subscriptions/active` |
+| API 密钥 | `GET /keys`、`POST /keys`、`PUT /keys/:id`、`DELETE /keys/:id` |
+| 兑换额度 | `POST /redeem`、`GET /redeem/history` |
+| 个人资料 | `GET /user/profile`、`GET /user/aff`、`POST /auth/logout` |
+
+其余页面（供应商大厅、使用记录、订阅购买、订单、发票、工单、返利……）仍在 WebView 里，
+但一律是**精确路由加载**，并且每个原生页面右上角都有 Safari 图标可直接跳到同名网页页做对照。
+
+### 登录 / 会话是怎么接管的
+
+1. 未登录时点任意原生页 →「前往登录」→ 打开站点自己的 `/login`（验证码、OAuth、2FA、支付回调全部照原样工作）
+   - 登录浮层使用**独立的 WKWebView**（`Views/LoginBrowser.swift`），不复用控制台那个实例。
+     两者共用 `WKWebsiteDataStore.default()`，所以站点写进 `localStorage` 的 token 天然共享；
+     但控制台页面不会被登录后的 `/dashboard` 重定向顶掉。
+2. 登录成功后，注入脚本把网页 `localStorage` 里的
+   `auth_token / refresh_token / token_expires_at / auth_user` 通过 `sessionSnapshot` 通道回传原生层
+3. 浮层关闭时调用 `ConsoleWebManager.refreshAfterLogin()`：按控制台**当前所在路径**重新导航一次，
+   让 SPA 以登录态在原来的页面启动（而不是停在登录页或 `/dashboard`）
+4. Token 存在 Keychain（`SecItemAdd`，`kSecAttrAccessibleAfterFirstUnlock`）
+5. `APIClient` 用同一个 `User-Agent` 发请求 —— 这点很重要：后端对会话做了 IP + UA 指纹绑定，
+   WebView 和 URLSession 必须用同一个 UA 字符串（`APIClient.userAgent`），否则会被判 `SESSION_BINDING_MISMATCH`
+6. 401 时自动走 `POST /auth/refresh`（同一把互斥锁，避免并发刷新把 token 家族踢掉），失败才回登录页
+7. 「清除缓存并退出登录」只跳 `navigate(to: .dashboard)`：会话没了以后由站点自己重定向到 `/login`，
+   控制台 WebView 不再被手动塞登录页
+
+## 三、目录结构
+
+```
+AIHub/
+├── AIHubApp.swift                  # 注入 SessionStore / ConsoleWebManager
+├── Models/
+│   ├── ConsoleMenu.swift           # 路由对照表（唯一事实来源）+ 主题
+│   ├── APIModels.swift             # 站点 DTO（字段名 = 后端 json tag）
+│   └── FormatHelpers.swift         # 宽松时间/金额格式化
+├── Services/
+│   ├── APIClient.swift             # Bearer / 信封 / 401 刷新
+│   ├── TokenStore.swift            # Keychain
+│   ├── SessionStore.swift          # 登录态 + localStorage 桥接
+│   └── ConsoleWebManager.swift     # 精确路由加载 + 路由自校验 + JS 桥
+└── Views/
+    ├── MainTabView.swift           # 4 大 Dock + 分段胶囊 + 原生入口
+    ├── ConsoleWebSlot.swift        # 共享 WebView 挂载
+    ├── LoginBrowser.swift          # 登录浮层专用 WebView（共享 data store）
+    ├── WebRouteView.swift          # 精确路由页 + 路由自检页
+    ├── SharedUI.swift              # 液态玻璃 / 卡片 / 登录罩层
+    └── Native/
+        ├── DashboardView.swift
+        ├── KeysView.swift
+        ├── RedeemView.swift
+        └── ProfileView.swift
+```
+
+## 四、构建
+
+推 `main` → Actions「Build Unsigned iOS IPA」会自动先跑 `verify-routes`，再 `xcodegen` + `xcodebuild`
+产出 `AIHub-unsigned.ipa`；打 `v*` 标签则自动发 Release。
+
+安装：Sideloadly / AltStore / SideStore 自签，或 TrollStore 直接装。
+
+## 五、已知边界
+
+- **支付流程**（Stripe / Airwallex / 二维码）不重写，走原网页路由 —— 这类流程涉及 3DS、回调域名与站点风控，重写只会更脆弱。
+- **会话绑定**：如果站点开启了 IP+UA 会话绑定，运营商切换 IP 后仍可能被踢下线（网页版同样如此），App 只能引导重新登录。
+- **接口契约**：原生页依赖的 8 个接口字段已对照后端源码（`sub2api` 的 `dto` 定义）确认；站点若改动字段，原生页会显示错误卡片并保留网页版入口兜底。

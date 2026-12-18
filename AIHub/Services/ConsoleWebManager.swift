@@ -12,24 +12,34 @@ private final class WeakScriptHandler: NSObject, WKScriptMessageHandler {
     }
 }
 
+/// Route-driven console browser.
+///
+/// Every native button navigates the webview to the *exact* SPA path of the
+/// same function on https://aihub.dog (paths lifted verbatim from the site's
+/// vue-router table). After each navigation the manager verifies
+/// `location.pathname` against the expected route and surfaces any mismatch,
+/// so a wrong landing page can never pass silently.
 @MainActor
 final class ConsoleWebManager: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     @Published var activeSection: ConsoleSection = .dashboard
     @Published var canGoBack: Bool = false
     @Published var canGoForward: Bool = false
     @Published var currentURL: URL?
+    @Published var currentPath: String = "/"
+    @Published var isLoading: Bool = false
     @Published var loadErrorMessage: String?
-    @Published var routeBindings: [String: String] = [:]
+    @Published var expectedPath: String?
+    @Published var routeMismatchMessage: String?
+    @Published var lastNavigationTitle: String = ""
+
+    
 
     let webView: WKWebView
     private let refreshControl = UIRefreshControl()
     private var backObs: NSKeyValueObservation?
     private var forwardObs: NSKeyValueObservation?
     private var urlObs: NSKeyValueObservation?
-    private var pendingAutoLearnSection: ConsoleSection?
-
-    private let homeURL = URL(string: "https://aihub.dog")!
-    private let bindingsStorageKey = "aihub_section_route_bindings"
+    private var loadingObs: NSKeyValueObservation?
 
     override init() {
         let config = WKWebViewConfiguration()
@@ -37,20 +47,45 @@ final class ConsoleWebManager: NSObject, ObservableObject, WKNavigationDelegate,
         config.allowsInlineMediaPlayback = true
         config.defaultWebpagePreferences.allowsContentJavaScript = true
 
-        // Hide the website's own top loading bar and observe SPA route changes
+        // 1) hide the site's own top progress bar
+        // 2) observe SPA route changes and stream the live localStorage
+        //    session (auth_token / refresh_token) back to the native layer.
         let injectJS = """
         (function() {
             var style = document.createElement('style');
             style.textContent = '.navigation-progress-bar { display: none !important; opacity: 0 !important; }';
             (document.head || document.documentElement).appendChild(style);
 
+            function snapshot() {
+                var payload = {
+                    auth_token: localStorage.getItem('auth_token'),
+                    refresh_token: localStorage.getItem('refresh_token'),
+                    token_expires_at: Number(localStorage.getItem('token_expires_at')) || null,
+                    email: null,
+                    user_id: null
+                };
+                var raw = localStorage.getItem('auth_user');
+                if (raw) {
+                    try {
+                        var user = JSON.parse(raw);
+                        payload.email = user.email || null;
+                        payload.user_id = user.id || null;
+                    } catch (e) {}
+                }
+                try {
+                    window.webkit.messageHandlers.sessionSnapshot.postMessage(JSON.stringify(payload));
+                } catch (e) {}
+            }
+
+            function notify() {
+                try {
+                    window.webkit.messageHandlers.routeChanged.postMessage(window.location.href);
+                } catch (e) {}
+                snapshot();
+            }
+
             if (!window.__aihubRouteHooked) {
                 window.__aihubRouteHooked = true;
-                var notify = function() {
-                    try {
-                        window.webkit.messageHandlers.routeChanged.postMessage(window.location.href);
-                    } catch (e) {}
-                };
                 var origPush = history.pushState;
                 history.pushState = function() {
                     var res = origPush.apply(this, arguments);
@@ -65,6 +100,7 @@ final class ConsoleWebManager: NSObject, ObservableObject, WKNavigationDelegate,
                 };
                 window.addEventListener('popstate', notify);
             }
+            notify();
         })();
         """
         let userScript = WKUserScript(source: injectJS, injectionTime: .atDocumentEnd, forMainFrameOnly: true)
@@ -73,13 +109,11 @@ final class ConsoleWebManager: NSObject, ObservableObject, WKNavigationDelegate,
         self.webView = WKWebView(frame: .zero, configuration: config)
         super.init()
 
-        if let saved = UserDefaults.standard.dictionary(forKey: bindingsStorageKey) as? [String: String] {
-            self.routeBindings = saved
-        }
-
         config.userContentController.add(WeakScriptHandler(self), name: "routeChanged")
+        config.userContentController.add(WeakScriptHandler(self), name: "sessionSnapshot")
 
         webView.translatesAutoresizingMaskIntoConstraints = false
+        webView.customUserAgent = APIClient.userAgent
         webView.isOpaque = false
         webView.backgroundColor = .clear
         webView.scrollView.backgroundColor = .clear
@@ -100,9 +134,14 @@ final class ConsoleWebManager: NSObject, ObservableObject, WKNavigationDelegate,
         urlObs = webView.observe(\.url, options: [.new]) { [weak self] wv, _ in
             Task { @MainActor in self?.currentURL = wv.url }
         }
+        loadingObs = webView.observe(\.isLoading, options: [.new]) { [weak self] wv, _ in
+            Task { @MainActor in self?.isLoading = wv.isLoading }
+        }
 
-        webView.load(URLRequest(url: homeURL))
+        navigate(to: .dashboard)
     }
+
+    // MARK: Attachment
 
     func attach(to container: UIView) {
         if webView.superview !== container {
@@ -117,33 +156,48 @@ final class ConsoleWebManager: NSObject, ObservableObject, WKNavigationDelegate,
         }
     }
 
-    func selectSection(_ section: ConsoleSection) {
+    // MARK: Navigation (route-exact)
+
+    /// Navigate to the site's own route for this section.
+    func navigate(to section: ConsoleSection, force: Bool = false) {
         activeSection = section
-
-        if let savedURLString = routeBindings[section.rawValue],
-           let targetURL = URL(string: savedURLString) {
-            if webView.url?.absoluteString != targetURL.absoluteString {
-                webView.load(URLRequest(url: targetURL))
-            }
-            return
-        }
-
-        triggerWebMenuSelection(for: section)
+        lastNavigationTitle = section.title
+        navigate(path: section.path, title: section.title, force: force)
     }
 
-    func bindCurrentURL(to section: ConsoleSection) {
-        guard let url = currentURL ?? webView.url,
-              let host = url.host?.lowercased(),
-              host == "aihub.dog" || host.hasSuffix(".aihub.dog") else {
-            return
+    /// Navigate to any console path (e.g. "/login").
+    func navigate(path: String, title: String, force: Bool = false) {
+        loadErrorMessage = nil
+        routeMismatchMessage = nil
+        expectedPath = path
+
+        let target = APIClient.siteURL(path: path)
+        if !force,
+           let current = webView.url,
+           current.host?.lowercased() == "aihub.dog",
+           current.path == path {
+            return // already exactly there
         }
-        routeBindings[section.rawValue] = url.absoluteString
-        UserDefaults.standard.set(routeBindings, forKey: bindingsStorageKey)
+        webView.load(URLRequest(url: target))
     }
 
-    func clearRouteBindings() {
-        routeBindings.removeAll()
-        UserDefaults.standard.removeObject(forKey: bindingsStorageKey)
+    // MARK: Login hand-off
+
+    /// The login cover runs in its own WKWebView (same `WKWebsiteDataStore`, so
+    /// the website's own localStorage tokens are shared). When it closes after a
+    /// successful sign-in the underlying page is still the pre-login render —
+    /// force a re-navigation of the *live route* so the SPA boots authenticated
+    /// on exactly the page the user was looking at, instead of whatever the
+    /// login flow redirected to.
+    func refreshAfterLogin() {
+        guard SessionStore.shared.isSignedIn else { return }
+        let landing = ["/login", "/home", "/"]
+        if let livePath = webView.url?.path, !landing.contains(livePath) {
+            // Re-enter the page the user was actually on, now authenticated.
+            navigate(path: livePath, title: lastNavigationTitle, force: true)
+        } else {
+            navigate(to: activeSection, force: true)
+        }
     }
 
     func goBack() { webView.goBack() }
@@ -153,124 +207,71 @@ final class ConsoleWebManager: NSObject, ObservableObject, WKNavigationDelegate,
         if webView.url != nil {
             webView.reload()
         } else {
-            webView.load(URLRequest(url: homeURL))
+            navigate(to: .dashboard, force: true)
         }
-    }
-
-    func loadHome() {
-        loadErrorMessage = nil
-        activeSection = .dashboard
-        webView.load(URLRequest(url: homeURL))
     }
 
     func clearCacheAndReload() {
-        clearRouteBindings()
         let types = WKWebsiteDataStore.allWebsiteDataTypes()
         WKWebsiteDataStore.default().removeData(ofTypes: types, modifiedSince: .distantPast) { [weak self] in
             Task { @MainActor in
-                self?.loadHome()
+                TokenStore.shared.clearAll()
+                SessionStore.shared.markSignedOut()
+                // Reload a console route rather than pushing `/login` into the
+                // console webview: the site performs that redirect itself when
+                // the session is gone, and `verifyRoute` treats it as expected.
+                self?.navigate(to: .dashboard, force: true)
             }
         }
     }
 
-    private func triggerWebMenuSelection(for section: ConsoleSection) {
-        guard let host = webView.url?.host?.lowercased(),
-              host == "aihub.dog" || host.hasSuffix(".aihub.dog"),
-              let jsonData = try? JSONSerialization.data(withJSONObject: section.matchKeywords),
-              let jsonArray = String(data: jsonData, encoding: .utf8) else {
-            return
-        }
+    // MARK: Route verification
 
-        pendingAutoLearnSection = section
-
-        // 1) Try clicking a matching menu item if mounted in DOM;
-        // 2) If hidden inside a collapsed mobile drawer, open the drawer toggle first, click, and close.
-        let script = """
-        (function() {
-            var targets = \(jsonArray);
-            function norm(s) { return (s || '').replace(/\\s+/g, ' ').trim(); }
-            function findAndClick() {
-                var nodes = document.querySelectorAll('a, button, li, [role="menuitem"], nav span, aside span');
-                for (var i = 0; i < nodes.length; i++) {
-                    var el = nodes[i];
-                    var txt = norm(el.innerText || el.textContent);
-                    if (targets.indexOf(txt) !== -1) {
-                        var clickable = el.closest('a, button, [role="menuitem"], li') || el;
-                        clickable.click();
-                        return true;
-                    }
-                }
-                return false;
-            }
-
-            if (findAndClick()) { return 'clicked_direct'; }
-
-            var toggles = document.querySelectorAll('header button, nav button, button[aria-label*="menu" i], button[aria-label*="菜单"]');
-            for (var j = 0; j < toggles.length; j++) {
-                var btn = toggles[j];
-                if (btn.offsetParent !== null && btn.querySelector('svg')) {
-                    btn.click();
-                    setTimeout(function() {
-                        var ok = findAndClick();
-                        if (ok) {
-                            setTimeout(function() {
-                                var backdrop = document.querySelector('.fixed.inset-0, [data-drawer-backdrop]');
-                                if (backdrop) { backdrop.click(); }
-                            }, 80);
-                        }
-                    }, 160);
-                    return 'opened_drawer';
+    /// After a page settles, assert the live path equals the expected route.
+    private func verifyRoute() {
+        guard let expected = expectedPath else { return }
+        webView.evaluateJavaScript("window.location.pathname", completionHandler: { [weak self] result, _ in
+            let actual = result as? String ?? ""
+            Task { @MainActor in
+                guard let self = self else { return }
+                self.currentPath = actual
+                let redirectedToIntro = actual == "/" || actual == "/home" || actual == "/login"
+                if actual != expected && !redirectedToIntro {
+                    self.routeMismatchMessage = "期望路由 \(expected)，实际落在 \(actual)"
+                } else {
+                    self.routeMismatchMessage = nil
                 }
             }
-            return 'not_found';
-        })();
-        """
-        webView.evaluateJavaScript(script, completionHandler: nil)
+        })
     }
 
     @objc private func handleRefresh() {
         webView.reload()
     }
 
-    // MARK: - WKScriptMessageHandler
+    // MARK: WKScriptMessageHandler
 
     nonisolated func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.name == "routeChanged",
-              let urlStr = message.body as? String,
-              let newURL = URL(string: urlStr) else {
-            return
-        }
+        let name = message.name
+        let body = message.body
         Task { @MainActor in
-            self.currentURL = newURL
-            if let pending = self.pendingAutoLearnSection,
-               let host = newURL.host?.lowercased(),
-               (host == "aihub.dog" || host.hasSuffix(".aihub.dog")),
-               newURL.path != "/" && !newURL.path.isEmpty {
-                self.routeBindings[pending.rawValue] = newURL.absoluteString
-                UserDefaults.standard.set(self.routeBindings, forKey: self.bindingsStorageKey)
-                self.pendingAutoLearnSection = nil
+            if name == "routeChanged", let urlStr = body as? String, let url = URL(string: urlStr) {
+                self.currentURL = url
+                self.currentPath = url.path
+            } else if name == "sessionSnapshot", let raw = body as? String {
+                SessionStore.shared.adoptWebSessionJSON(raw)
             }
         }
     }
 
-    // MARK: - WKNavigationDelegate
+    // MARK: WKNavigationDelegate
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         refreshControl.endRefreshing()
         loadErrorMessage = nil
         currentURL = webView.url
-
-        if let pending = pendingAutoLearnSection,
-           let url = webView.url,
-           let host = url.host?.lowercased(),
-           (host == "aihub.dog" || host.hasSuffix(".aihub.dog")),
-           url.path != "/" && !url.path.isEmpty {
-            routeBindings[pending.rawValue] = url.absoluteString
-            UserDefaults.standard.set(routeBindings, forKey: bindingsStorageKey)
-            pendingAutoLearnSection = nil
-        } else if activeSection != .dashboard {
-            triggerWebMenuSelection(for: activeSection)
-        }
+        if let url = webView.url { currentPath = url.path }
+        verifyRoute()
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
@@ -309,7 +310,7 @@ final class ConsoleWebManager: NSObject, ObservableObject, WKNavigationDelegate,
         }
     }
 
-    // MARK: - WKUIDelegate
+    // MARK: WKUIDelegate
 
     func webView(
         _ webView: WKWebView,

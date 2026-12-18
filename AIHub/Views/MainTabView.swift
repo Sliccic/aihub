@@ -3,6 +3,7 @@ import UIKit
 
 struct MainTabView: View {
     @EnvironmentObject private var manager: ConsoleWebManager
+    @EnvironmentObject private var session: SessionStore
     @AppStorage("aihub_dark_mode") private var isDarkMode: Bool = false
     @State private var selectedTab: ConsoleTab = .workspace
     @Namespace private var dockNamespace
@@ -19,26 +20,27 @@ struct MainTabView: View {
             Group {
                 switch selectedTab {
                 case .workspace:
-                    SegmentedConsoleTab(
-                        sections: ConsoleSection.workspaceItems,
-                        initialSection: .dashboard
-                    )
+                    NavigationStack {
+                        SegmentedConsoleTab(sections: ConsoleSection.workspaceItems,
+                                            initialSection: .dashboard)
+                    }
                 case .api:
-                    SegmentedConsoleTab(
-                        sections: ConsoleSection.apiItems,
-                        initialSection: .apiKeys
-                    )
+                    NavigationStack {
+                        SegmentedConsoleTab(sections: ConsoleSection.apiItems,
+                                            initialSection: .apiKeys)
+                    }
                 case .billing:
-                    BillingMenuView()
+                    NavigationStack {
+                        BillingMenuView()
+                    }
                 case .mine:
-                    MineMenuView(isDarkMode: $isDarkMode, selectedTab: $selectedTab)
+                    NavigationStack {
+                        MineMenuView(isDarkMode: $isDarkMode)
+                    }
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                LiquidGlassTabDock(
-                    selectedTab: $selectedTab,
-                    namespace: dockNamespace
-                )
+                LiquidGlassTabDock(selectedTab: $selectedTab, namespace: dockNamespace)
             }
         }
         .tint(isDarkMode ? AIHubTheme.tealDarkHighlight : AIHubTheme.teal)
@@ -49,10 +51,11 @@ struct MainTabView: View {
     }
 }
 
-// MARK: - Tab 1 & Tab 2: Floating Liquid Glass Segmented Pill + Seamless Console
+// MARK: - Segmented tabs (仪表盘/供应商 · 密钥/用量)
 
 private struct SegmentedConsoleTab: View {
     @EnvironmentObject private var manager: ConsoleWebManager
+    @Environment(\.colorScheme) private var colorScheme
     @Namespace private var segNamespace
 
     let sections: [ConsoleSection]
@@ -64,194 +67,257 @@ private struct SegmentedConsoleTab: View {
     }
 
     var body: some View {
+        ZStack {
+            sectionContent
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack {
+                Spacer()
+                LiquidGlassSegmentedPill(sections: sections,
+                                         selection: $currentSection,
+                                         namespace: segNamespace)
+                Spacer()
+            }
+            .padding(.top, 4)
+            .padding(.bottom, 8)
+        }
+    }
+
+    @ViewBuilder
+    private var sectionContent: some View {
+        switch currentSection {
+        case .dashboard:
+            DashboardView()
+        case .apiKeys:
+            KeysView()
+        default:
+            EmbeddedWebRoute(section: currentSection)
+        }
+    }
+}
+
+/// Console webview embedded under the floating segmented pill.
+private struct EmbeddedWebRoute: View {
+    @EnvironmentObject private var manager: ConsoleWebManager
+    let section: ConsoleSection
+
+    var body: some View {
         ConsoleWebSlot()
-            .safeAreaInset(edge: .top, spacing: 0) {
-                HStack {
-                    Spacer()
-                    LiquidGlassSegmentedPill(
-                        sections: sections,
-                        selection: $currentSection,
-                        namespace: segNamespace
-                    )
-                    Spacer()
-                }
-                .padding(.top, 4)
-                .padding(.bottom, 8)
-            }
+            .ignoresSafeArea(edges: .bottom)
             .onAppear {
-                manager.selectSection(currentSection)
-            }
-            .onChange(of: currentSection) { next in
-                Haptics.selection()
-                manager.selectSection(next)
+                manager.navigate(to: section)
             }
     }
 }
 
-// MARK: - Tab 3: Native InsetGrouped List flowing under Liquid Glass Dock
+// MARK: - Tab 3: 资产
 
 private struct BillingMenuView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section("订阅与充值") {
-                    ForEach(ConsoleSection.subscriptionItems) { item in
-                        SectionNavRow(item: item)
-                            .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
-                            .listRowSeparatorTint(AIHubTheme.separator(for: colorScheme))
-                    }
-                }
-
-                Section("订单与权益") {
-                    ForEach(ConsoleSection.orderItems) { item in
-                        SectionNavRow(item: item)
-                            .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
-                            .listRowSeparatorTint(AIHubTheme.separator(for: colorScheme))
-                    }
+        List {
+            Section("订阅与充值") {
+                ForEach(ConsoleSection.subscriptionItems) { item in
+                    destinationRow(item)
                 }
             }
-            .listStyle(.insetGrouped)
-            .scrollContentBackground(.hidden)
-            .background(Color.clear)
-            .navigationTitle("资产")
-            .navigationBarTitleDisplayMode(.large)
-            .toolbarBackground(.hidden, for: .navigationBar)
+
+            Section("订单与权益") {
+                ForEach(ConsoleSection.orderItems) { item in
+                    destinationRow(item)
+                }
+            }
+
+            Section("扩展功能") {
+                destinationRow(.keyUsage)
+                destinationRow(.availableChannels)
+                destinationRow(.channelStatus)
+                destinationRow(.batchImage)
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(Color.clear)
+        .navigationTitle("资产")
+        .navigationBarTitleDisplayMode(.large)
+        .toolbarBackground(.hidden, for: .navigationBar)
+    }
+
+    @ViewBuilder
+    private func destinationRow(_ item: ConsoleSection) -> some View {
+        switch item {
+        case .redeem:
+            SectionNavRow(item: item) {
+                RedeemView()
+            }
+            .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
+            .listRowSeparatorTint(AIHubTheme.separator(for: colorScheme))
+        default:
+            SectionNavRow(item: item) {
+                WebRouteView(section: item)
+            }
+            .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
+            .listRowSeparatorTint(AIHubTheme.separator(for: colorScheme))
         }
     }
 }
 
-// MARK: - Tab 4: Native InsetGrouped Account & Preferences
+// MARK: - Tab 4: 我的
 
 private struct MineMenuView: View {
     @EnvironmentObject private var manager: ConsoleWebManager
+    @EnvironmentObject private var session: SessionStore
     @Environment(\.colorScheme) private var colorScheme
     @Binding var isDarkMode: Bool
-    @Binding var selectedTab: ConsoleTab
+    @State private var showLoginCover: Bool = false
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    HStack(spacing: 14) {
-                        Image("BrandLogo")
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: 54, height: 54)
-                            .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 13, style: .continuous)
-                                    .strokeBorder(AIHubTheme.separator(for: colorScheme), lineWidth: 0.5)
-                            )
+        List {
+            Section {
+                HStack(spacing: 14) {
+                    Image("BrandLogo")
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 54, height: 54)
+                        .clipShape(RoundedRectangle(cornerRadius: 13, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 13, style: .continuous)
+                                .strokeBorder(AIHubTheme.separator(for: colorScheme), lineWidth: 0.5)
+                        )
 
-                        VStack(alignment: .leading, spacing: 3) {
-                            HStack(spacing: 6) {
-                                Text("AIHub")
-                                    .font(.title3.weight(.bold))
-                                Text("买家")
-                                    .font(.caption2.weight(.semibold))
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 2)
-                                    .background(AIHubTheme.activePill(for: colorScheme))
-                                    .foregroundStyle(AIHubTheme.accent(for: colorScheme))
-                                    .clipShape(Capsule())
-                            }
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(session.profile?.username ?? session.profile?.email ?? "未登录")
+                            .font(.title3.weight(.bold))
+                            .lineLimit(1)
+                        if session.isSignedIn {
+                            Text(String(format: "余额 $%.2f", session.profile?.balance ?? 0))
+                                .font(.subheadline)
+                                .foregroundStyle(AIHubTheme.accent(for: colorScheme))
+                        } else {
                             Text("aihub.dog · API Gateway")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                         }
-                        Spacer()
                     }
-                    .padding(.vertical, 4)
-                    .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
+                    Spacer()
                 }
+                .padding(.vertical, 4)
+                .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
+            }
 
-                Section("服务与推广") {
-                    ForEach(ConsoleSection.serviceItems) { item in
-                        SectionNavRow(item: item)
-                            .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
-                            .listRowSeparatorTint(AIHubTheme.separator(for: colorScheme))
-                    }
-                }
-
+            if !session.isSignedIn {
                 Section {
-                    HStack(spacing: 12) {
-                        PastelIconBadge(systemName: "moon", color: AIHubTheme.iconPurple)
-                        Toggle("深色模式", isOn: $isDarkMode)
-                            .tint(AIHubTheme.accent(for: colorScheme))
-                    }
-                    .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
-                    .listRowSeparatorTint(AIHubTheme.separator(for: colorScheme))
-
                     Button {
-                        Haptics.selection()
-                        manager.loadHome()
-                        selectedTab = .workspace
+                        showLoginCover = true
                     } label: {
                         HStack(spacing: 12) {
-                            PastelIconBadge(systemName: "house", color: AIHubTheme.iconEmerald)
-                            Text("回到控制台首页")
+                            PastelIconBadge(systemName: "person.badge.key", color: AIHubTheme.iconEmerald)
+                            Text("登录账号")
                                 .foregroundStyle(.primary)
                         }
                     }
                     .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
-                    .listRowSeparatorTint(AIHubTheme.separator(for: colorScheme))
-
-                    Button {
-                        if let url = manager.currentURL ?? URL(string: "https://aihub.dog") {
-                            UIApplication.shared.open(url)
-                        }
-                    } label: {
-                        HStack(spacing: 12) {
-                            PastelIconBadge(systemName: "safari", color: AIHubTheme.iconBlue)
-                            Text("在 Safari 中打开")
-                                .foregroundStyle(.primary)
-                        }
-                    }
-                    .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
-                    .listRowSeparatorTint(AIHubTheme.separator(for: colorScheme))
-
-                    NavigationLink {
-                        RouteBindingsView()
-                    } label: {
-                        HStack(spacing: 12) {
-                            PastelIconBadge(systemName: "link", color: AIHubTheme.iconIndigo)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("页面直达绑定")
-                                    .foregroundStyle(.primary)
-                                Text("已记住 \(manager.routeBindings.count)/\(ConsoleSection.allCases.count) 个页面地址")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
-                    .listRowSeparatorTint(AIHubTheme.separator(for: colorScheme))
-                } header: {
-                    Text("显示与会话")
                 } footer: {
-                    Text("首次打开请先在「工作台」登录；登录后各菜单会自动跳转并记住对应页面地址。支持下拉刷新及左边缘右滑返回。")
-                }
-
-                Section {
-                    Button(role: .destructive) {
-                        manager.clearCacheAndReload()
-                    } label: {
-                        HStack(spacing: 12) {
-                            PastelIconBadge(systemName: "trash", color: .red)
-                            Text("清除登录与网页缓存")
-                        }
-                    }
-                    .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
+                    Text("登录即接管网页会话，原生界面与网页功能同源同路由。")
                 }
             }
-            .listStyle(.insetGrouped)
-            .scrollContentBackground(.hidden)
-            .background(Color.clear)
-            .navigationTitle("我的")
-            .navigationBarTitleDisplayMode(.large)
-            .toolbarBackground(.hidden, for: .navigationBar)
+
+            Section("账户") {
+                SectionNavRow(item: .profile) {
+                    ProfileView()
+                }
+                .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
+                .listRowSeparatorTint(AIHubTheme.separator(for: colorScheme))
+            }
+
+            Section("服务与推广") {
+                ForEach(ConsoleSection.serviceItems) { item in
+                    SectionNavRow(item: item) {
+                        WebRouteView(section: item)
+                    }
+                    .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
+                    .listRowSeparatorTint(AIHubTheme.separator(for: colorScheme))
+                }
+            }
+
+            Section {
+                NavigationLink {
+                    RouteInspectorView()
+                } label: {
+                    HStack(spacing: 12) {
+                        PastelIconBadge(systemName: "checkmark.seal", color: AIHubTheme.iconEmerald)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("路由自检")
+                                .foregroundStyle(.primary)
+                            Text("核对每个按钮对应的网站原路径")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
+                .listRowSeparatorTint(AIHubTheme.separator(for: colorScheme))
+            } header: {
+                Text("正确性保障")
+            }
+
+            Section {
+                HStack(spacing: 12) {
+                    PastelIconBadge(systemName: "moon", color: AIHubTheme.iconPurple)
+                    Toggle("深色模式", isOn: $isDarkMode)
+                        .tint(AIHubTheme.accent(for: colorScheme))
+                }
+                .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
+                .listRowSeparatorTint(AIHubTheme.separator(for: colorScheme))
+
+                if session.isSignedIn {
+                    Button(role: .destructive) {
+                        Task {
+                            await session.signOut()
+                            manager.clearCacheAndReload()
+                        }
+                    } label: {
+                        HStack(spacing: 12) {
+                            PastelIconBadge(systemName: "rectangle.portrait.and.arrow.right", color: .red)
+                            Text("退出登录")
+                        }
+                    }
+                    .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
+                    .listRowSeparatorTint(AIHubTheme.separator(for: colorScheme))
+                }
+
+                Button(role: .destructive) {
+                    manager.clearCacheAndReload()
+                } label: {
+                    HStack(spacing: 12) {
+                        PastelIconBadge(systemName: "trash", color: .red)
+                        Text("清除登录与网页缓存")
+                    }
+                }
+                .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
+            } header: {
+                Text("显示与会话")
+            } footer: {
+                Text("所有入口路径均来自 aihub.dog 官方路由表，按钮与网页功能一一对应。")
+            }
+        }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(Color.clear)
+        .navigationTitle("我的")
+        .navigationBarTitleDisplayMode(.large)
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .task {
+            if session.isSignedIn {
+                await session.loadProfile()
+            }
+        }
+        // Dismissal + post-login route refresh live in `LoginWebCover` so every
+        // entry point behaves identically; duplicating it here would race the
+        // cover's own `onChange` and skip `refreshAfterLogin()`.
+        .fullScreenCover(isPresented: $showLoginCover) {
+            LoginWebCover(isPresented: $showLoginCover)
         }
     }
 }
@@ -272,6 +338,7 @@ private struct LiquidGlassSegmentedPill: View {
                     withAnimation(.spring(response: 0.32, dampingFraction: 0.78)) {
                         selection = section
                     }
+                    Haptics.selection()
                 } label: {
                     Text(section.shortTitle)
                         .font(.subheadline.weight(isSelected ? .semibold : .medium))
@@ -295,7 +362,7 @@ private struct LiquidGlassSegmentedPill: View {
             }
         }
         .padding(4)
-        .liquidGlassCapsule(colorScheme: colorScheme)
+        .background(LiquidGlassCapsuleBackground())
     }
 }
 
@@ -312,6 +379,7 @@ private struct LiquidGlassTabDock: View {
                     withAnimation(.spring(response: 0.34, dampingFraction: 0.78)) {
                         selectedTab = tab
                     }
+                    Haptics.selection()
                 } label: {
                     VStack(spacing: 3) {
                         Image(systemName: tab.systemImage)
@@ -339,169 +407,9 @@ private struct LiquidGlassTabDock: View {
             }
         }
         .padding(5)
-        .liquidGlassCapsule(colorScheme: colorScheme)
+        .background(LiquidGlassCapsuleBackground())
         .padding(.horizontal, 18)
         .padding(.top, 6)
         .padding(.bottom, 6)
-    }
-}
-
-private extension View {
-    func liquidGlassCapsule(colorScheme: ColorScheme) -> some View {
-        self
-            .background {
-                Capsule()
-                    .fill(.ultraThinMaterial)
-                    .overlay(
-                        Capsule()
-                            .fill(Color.white.opacity(colorScheme == .dark ? 0.05 : 0.32))
-                    )
-            }
-            .overlay {
-                Capsule()
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [
-                                Color.white.opacity(colorScheme == .dark ? 0.28 : 0.92),
-                                Color.white.opacity(colorScheme == .dark ? 0.06 : 0.28),
-                                AIHubTheme.accent(for: colorScheme).opacity(colorScheme == .dark ? 0.20 : 0.14)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 1
-                    )
-            }
-            .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.45 : 0.08), radius: 18, x: 0, y: 8)
-            .shadow(color: AIHubTheme.teal.opacity(colorScheme == .dark ? 0.12 : 0.07), radius: 6, x: 0, y: 2)
-    }
-}
-
-// MARK: - Website Pastel-Vivid Icon Badges & Detail View
-
-private struct SectionNavRow: View {
-    let item: ConsoleSection
-
-    var body: some View {
-        NavigationLink {
-            ConsoleDetailWebView(section: item)
-        } label: {
-            HStack(spacing: 12) {
-                PastelIconBadge(systemName: item.systemImage, color: item.iconColor)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(item.title)
-                        .font(.body)
-                        .foregroundStyle(.primary)
-                    Text(item.subtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .padding(.vertical, 2)
-        }
-    }
-}
-
-private struct PastelIconBadge: View {
-    @Environment(\.colorScheme) private var colorScheme
-    let systemName: String
-    let color: Color
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .fill(color.opacity(colorScheme == .dark ? 0.20 : 0.13))
-            .frame(width: 34, height: 34)
-            .overlay(
-                Image(systemName: systemName)
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(color)
-            )
-    }
-}
-
-private struct ConsoleDetailWebView: View {
-    @EnvironmentObject private var manager: ConsoleWebManager
-    let section: ConsoleSection
-
-    var body: some View {
-        ConsoleWebSlot()
-            .navigationTitle(section.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(.ultraThinMaterial, for: .navigationBar)
-            .onAppear {
-                manager.selectSection(section)
-            }
-    }
-}
-
-private struct RouteBindingsView: View {
-    @EnvironmentObject private var manager: ConsoleWebManager
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        List {
-            Section {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("当前打开的网页地址")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Text(manager.currentURL?.absoluteString ?? "https://aihub.dog")
-                        .font(.caption.monospaced())
-                        .textSelection(.enabled)
-                }
-                .padding(.vertical, 2)
-                .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
-            }
-
-            Section {
-                ForEach(ConsoleSection.allCases) { section in
-                    HStack(spacing: 12) {
-                        PastelIconBadge(systemName: section.systemImage, color: section.iconColor)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(section.title)
-                                .font(.body)
-                            Text(manager.routeBindings[section.rawValue] ?? "尚未绑定（将自动尝试匹配菜单）")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
-                        Spacer()
-                        Button("设为当前页") {
-                            manager.bindCurrentURL(to: section)
-                        }
-                        .font(.caption.weight(.medium))
-                        .buttonStyle(.bordered)
-                        .tint(AIHubTheme.accent(for: colorScheme))
-                    }
-                    .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
-                    .listRowSeparatorTint(AIHubTheme.separator(for: colorScheme))
-                }
-            } header: {
-                Text("各模块页面地址")
-            } footer: {
-                Text("如果在网页中已手动进入某个模块但未能自动跳转，点对应行的「设为当前页」即可永久直达。")
-            }
-
-            if !manager.routeBindings.isEmpty {
-                Section {
-                    Button("重置全部页面绑定", role: .destructive) {
-                        manager.clearRouteBindings()
-                    }
-                    .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
-                }
-            }
-        }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
-        .background(AIHubTheme.pageGradient(for: colorScheme).ignoresSafeArea())
-        .navigationTitle("页面直达绑定")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-private enum Haptics {
-    static func selection() {
-        UISelectionFeedbackGenerator().selectionChanged()
     }
 }
