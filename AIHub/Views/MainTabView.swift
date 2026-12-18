@@ -129,7 +129,7 @@ private struct ConsoleSegmentTabView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .background(Color(.systemBackground))
+        .background(Color(uiColor: .systemBackground))
     }
 }
 
@@ -159,7 +159,7 @@ private struct BillingMenuView: View {
                 }
                 .padding(16)
             }
-            .background(Color(.systemGroupedBackground))
+            .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("资产与订阅")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -194,7 +194,7 @@ private struct MineMenuView: View {
                         Spacer()
                     }
                     .padding(16)
-                    .background(Color(.secondarySystemGroupedBackground))
+                    .background(Color(uiColor: .secondarySystemGroupedBackground))
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
 
                     SectionCardGroup(
@@ -267,13 +267,13 @@ private struct MineMenuView: View {
                                 .padding(.vertical, 12)
                             }
                         }
-                        .background(Color(.secondarySystemGroupedBackground))
+                        .background(Color(uiColor: .secondarySystemGroupedBackground))
                         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     }
                 }
                 .padding(16)
             }
-            .background(Color(.systemGroupedBackground))
+            .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("服务与我的")
         }
     }
@@ -320,14 +320,14 @@ private struct SectionCardGroup: View {
 
                             Image(systemName: "chevron.right")
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(isSelected ? AIHubTheme.emerald : Color(.tertiaryLabel))
+                                .foregroundStyle(isSelected ? AIHubTheme.emerald : Color(uiColor: .tertiaryLabel))
                         }
                         .padding(.horizontal, 14)
                         .padding(.vertical, 12)
                         .background(
                             isSelected
                             ? AIHubTheme.activePillBackground(for: colorScheme)
-                            : Color(.secondarySystemGroupedBackground)
+                            : Color(uiColor: .secondarySystemGroupedBackground)
                         )
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
