@@ -64,15 +64,6 @@ private struct SegmentedConsoleTab: View {
             ConsoleWebSlot()
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button {
-                            manager.goBack()
-                        } label: {
-                            Image(systemName: "chevron.backward")
-                        }
-                        .disabled(!manager.canGoBack)
-                    }
-
                     ToolbarItem(placement: .principal) {
                         Picker("", selection: $currentSection) {
                             ForEach(sections) { section in
@@ -265,13 +256,6 @@ private struct ConsoleDetailWebView: View {
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     Button {
-                        manager.goBack()
-                    } label: {
-                        Image(systemName: "chevron.backward")
-                    }
-                    .disabled(!manager.canGoBack)
-
-                    Button {
                         manager.reload()
                     } label: {
                         Image(systemName: "arrow.clockwise")
@@ -291,6 +275,13 @@ private struct ConsoleMoreMenu: View {
 
     var body: some View {
         Menu {
+            if manager.canGoBack {
+                Button {
+                    manager.goBack()
+                } label: {
+                    Label("网页返回上一页", systemImage: "chevron.backward")
+                }
+            }
             Button {
                 manager.loadHome()
             } label: {
