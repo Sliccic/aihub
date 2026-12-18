@@ -1,13 +1,8 @@
 import SwiftUI
 
 enum AIHubTheme {
-    static let brandBlue = Color(red: 3 / 255, green: 110 / 255, blue: 184 / 255)
     static let emerald = Color(red: 5 / 255, green: 150 / 255, blue: 105 / 255)
-    static let mintLight = Color(red: 236 / 255, green: 253 / 255, blue: 245 / 255)
-
-    static func activePillBackground(for scheme: ColorScheme) -> Color {
-        scheme == .dark ? emerald.opacity(0.20) : mintLight
-    }
+    static let brandBlue = Color(red: 3 / 255, green: 110 / 255, blue: 184 / 255)
 }
 
 enum ConsoleTab: Int, CaseIterable, Identifiable {
@@ -59,50 +54,71 @@ enum ConsoleSection: String, CaseIterable, Identifiable {
         case .apiKeys: return "API 密钥"
         case .usageLogs: return "使用记录"
         case .mySubscriptions: return "我的订阅"
-        case .topUp: return "充值/订阅"
+        case .topUp: return "充值 / 订阅"
         case .myOrders: return "我的订单"
         case .invoices: return "自助发票"
-        case .redeem: return "兑换"
+        case .redeem: return "兑换额度"
         case .tickets: return "支持工单"
         case .affiliate: return "邀请返利"
         }
     }
 
+    var shortTitle: String {
+        switch self {
+        case .suppliers: return "供应商"
+        default: return title
+        }
+    }
+
     var subtitle: String {
         switch self {
-        case .dashboard: return "账户概览与运行状态"
-        case .suppliers: return "查看与接入可用供应商"
-        case .apiKeys: return "创建、管理与复制令牌"
-        case .usageLogs: return "接口调用日志与额度消耗"
-        case .mySubscriptions: return "当前已开通的订阅套餐"
-        case .topUp: return "余额充值与购买订阅"
-        case .myOrders: return "历史订单与支付记录"
-        case .invoices: return "在线申请与下载发票"
-        case .redeem: return "输入兑换码充入额度"
-        case .tickets: return "提交支持工单与跟踪回复"
-        case .affiliate: return "推广链接与返利明细"
+        case .dashboard: return "账户概览与实时状态"
+        case .suppliers: return "浏览并接入可用供应商"
+        case .apiKeys: return "创建、复制与管理令牌"
+        case .usageLogs: return "调用日志与额度消耗"
+        case .mySubscriptions: return "查看已开通的订阅方案"
+        case .topUp: return "账户余额充值与购买套餐"
+        case .myOrders: return "历史订单与支付状态"
+        case .invoices: return "在线申请与下载电子发票"
+        case .redeem: return "使用兑换码充入账户额度"
+        case .tickets: return "提交支持工单与查看回复"
+        case .affiliate: return "分享邀请链接与返利明细"
         }
     }
 
     var systemImage: String {
         switch self {
-        case .dashboard: return "square.grid.2x2"
-        case .suppliers: return "storefront"
-        case .apiKeys: return "key"
-        case .usageLogs: return "chart.bar"
-        case .mySubscriptions: return "creditcard"
-        case .topUp: return "yensign.circle"
-        case .myOrders: return "doc.text"
-        case .invoices: return "doc.plaintext"
-        case .redeem: return "gift"
-        case .tickets: return "ticket"
-        case .affiliate: return "person.2"
+        case .dashboard: return "square.grid.2x2.fill"
+        case .suppliers: return "storefront.fill"
+        case .apiKeys: return "key.fill"
+        case .usageLogs: return "chart.bar.fill"
+        case .mySubscriptions: return "creditcard.fill"
+        case .topUp: return "yensign"
+        case .myOrders: return "doc.text.fill"
+        case .invoices: return "newspaper.fill"
+        case .redeem: return "gift.fill"
+        case .tickets: return "ticket.fill"
+        case .affiliate: return "person.2.fill"
+        }
+    }
+
+    var badgeColor: Color {
+        switch self {
+        case .dashboard, .mySubscriptions: return AIHubTheme.emerald
+        case .suppliers, .apiKeys: return AIHubTheme.brandBlue
+        case .usageLogs, .invoices: return .teal
+        case .topUp: return .orange
+        case .myOrders, .tickets: return .indigo
+        case .redeem: return .pink
+        case .affiliate: return .purple
         }
     }
 
     var matchKeywords: [String] {
         switch self {
         case .apiKeys: return ["API 密钥", "API密钥"]
+        case .topUp: return ["充值/订阅", "充值 / 订阅"]
+        case .redeem: return ["兑换", "兑换额度"]
         default: return [title]
         }
     }

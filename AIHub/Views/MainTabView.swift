@@ -8,8 +8,7 @@ struct MainTabView: View {
 
     var body: some View {
         TabView(selection: $selectedTab) {
-            ConsoleSegmentTabView(
-                brandHeader: true,
+            SegmentedConsoleTab(
                 sections: ConsoleSection.workspaceItems,
                 initialSection: .dashboard
             )
@@ -18,8 +17,7 @@ struct MainTabView: View {
             }
             .tag(ConsoleTab.workspace)
 
-            ConsoleSegmentTabView(
-                brandHeader: false,
+            SegmentedConsoleTab(
                 sections: ConsoleSection.apiItems,
                 initialSection: .apiKeys
             )
@@ -42,125 +40,93 @@ struct MainTabView: View {
         }
         .tint(AIHubTheme.emerald)
         .preferredColorScheme(isDarkMode ? .dark : .light)
+        .onChange(of: selectedTab) { _ in
+            Haptics.selection()
+        }
     }
 }
 
-// MARK: - Tab 1 & Tab 2: Secondary Pill Menu + Shared Console WebView
+// MARK: - Tab 1 & Tab 2: Native UISegmentedControl in Navigation Toolbar + Full-bleed WebView
 
-private struct ConsoleSegmentTabView: View {
+private struct SegmentedConsoleTab: View {
     @EnvironmentObject private var manager: ConsoleWebManager
-    @Environment(\.colorScheme) private var colorScheme
 
-    let brandHeader: Bool
     let sections: [ConsoleSection]
     @State private var currentSection: ConsoleSection
 
-    init(brandHeader: Bool, sections: [ConsoleSection], initialSection: ConsoleSection) {
-        self.brandHeader = brandHeader
+    init(sections: [ConsoleSection], initialSection: ConsoleSection) {
         self.sections = sections
         _currentSection = State(initialValue: initialSection)
     }
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                secondaryMenuBar
-                Divider()
-                ConsoleWebSlot()
-            }
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    if brandHeader {
-                        BrandLogoHeader()
-                    } else {
-                        Text(currentSection.title)
-                            .font(.headline)
+            ConsoleWebSlot()
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            manager.goBack()
+                        } label: {
+                            Image(systemName: "chevron.backward")
+                        }
+                        .disabled(!manager.canGoBack)
+                    }
+
+                    ToolbarItem(placement: .principal) {
+                        Picker("", selection: $currentSection) {
+                            ForEach(sections) { section in
+                                Text(section.shortTitle).tag(section)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(width: 200)
+                        .onChange(of: currentSection) { next in
+                            Haptics.selection()
+                            manager.selectSection(next)
+                        }
+                    }
+
+                    ToolbarItemGroup(placement: .topBarTrailing) {
+                        Button {
+                            manager.reload()
+                        } label: {
+                            Image(systemName: "arrow.clockwise")
+                        }
+
+                        ConsoleMoreMenu()
                     }
                 }
-
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button {
-                        manager.goBack()
-                    } label: {
-                        Image(systemName: "chevron.backward")
-                    }
-                    .disabled(!manager.canGoBack)
-
-                    Button {
-                        manager.reload()
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                    }
-
-                    ConsoleMoreMenu()
+                .onAppear {
+                    manager.selectSection(currentSection)
                 }
-            }
-            .onAppear {
-                manager.selectSection(currentSection)
-            }
         }
-    }
-
-    private var secondaryMenuBar: some View {
-        HStack(spacing: 10) {
-            ForEach(sections) { section in
-                let isSelected = currentSection == section
-                Button {
-                    withAnimation(.easeInOut(duration: 0.18)) {
-                        currentSection = section
-                    }
-                    manager.selectSection(section)
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: section.systemImage)
-                            .font(.subheadline)
-                        Text(section.title)
-                            .font(.subheadline.weight(isSelected ? .semibold : .regular))
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 9)
-                    .background(isSelected ? AIHubTheme.activePillBackground(for: colorScheme) : Color.clear)
-                    .foregroundStyle(isSelected ? AIHubTheme.emerald : Color.secondary)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(Color(uiColor: .systemBackground))
     }
 }
 
-// MARK: - Tab 3: Billing & Orders Secondary Menu
+// MARK: - Tab 3: Native InsetGrouped List (Apple Settings / Wallet Style)
 
 private struct BillingMenuView: View {
     @EnvironmentObject private var manager: ConsoleWebManager
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    SectionCardGroup(
-                        title: "订阅与充值",
-                        items: ConsoleSection.subscriptionItems,
-                        activeSection: manager.activeSection,
-                        colorScheme: colorScheme
-                    )
-
-                    SectionCardGroup(
-                        title: "订单、发票与兑换",
-                        items: ConsoleSection.orderItems,
-                        activeSection: manager.activeSection,
-                        colorScheme: colorScheme
-                    )
+            List {
+                Section("订阅与充值") {
+                    ForEach(ConsoleSection.subscriptionItems) { item in
+                        SectionNavRow(item: item)
+                    }
                 }
-                .padding(16)
+
+                Section("订单与权益") {
+                    ForEach(ConsoleSection.orderItems) { item in
+                        SectionNavRow(item: item)
+                    }
+                }
             }
-            .background(Color(uiColor: .systemGroupedBackground))
-            .navigationTitle("资产与订阅")
+            .listStyle(.insetGrouped)
+            .navigationTitle("资产")
+            .navigationBarTitleDisplayMode(.large)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     ConsoleMoreMenu()
@@ -170,171 +136,121 @@ private struct BillingMenuView: View {
     }
 }
 
-// MARK: - Tab 4: Services & Mine Secondary Menu
+// MARK: - Tab 4: Native InsetGrouped Account & Preferences
 
 private struct MineMenuView: View {
     @EnvironmentObject private var manager: ConsoleWebManager
-    @Environment(\.colorScheme) private var colorScheme
     @Binding var isDarkMode: Bool
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    // Brand Header Card matching screenshot
+            List {
+                Section {
                     HStack(spacing: 14) {
-                        BrandBadge(size: 46)
+                        Image("BrandLogo")
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 52, height: 52)
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .strokeBorder(Color(uiColor: .separator).opacity(0.4), lineWidth: 0.5)
+                            )
+
                         VStack(alignment: .leading, spacing: 3) {
                             Text("AIHub")
-                                .font(.title3.weight(.bold))
-                            Text("买家控制台 · aihub.dog")
-                                .font(.caption)
+                                .font(.title3.weight(.semibold))
+                            Text("aihub.dog · 买家控制台")
+                                .font(.subheadline)
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
                     }
-                    .padding(16)
-                    .background(Color(uiColor: .secondarySystemGroupedBackground))
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .padding(.vertical, 4)
+                }
 
-                    SectionCardGroup(
-                        title: "服务与推广",
-                        items: ConsoleSection.serviceItems,
-                        activeSection: manager.activeSection,
-                        colorScheme: colorScheme
-                    )
-
-                    // Appearance & Session Settings
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("偏好设置")
-                            .font(.footnote.weight(.medium))
-                            .foregroundStyle(.secondary)
-                            .padding(.horizontal, 4)
-
-                        VStack(spacing: 0) {
-                            HStack(spacing: 12) {
-                                Image(systemName: "moon")
-                                    .font(.body)
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: 24)
-                                Text("深色模式")
-                                    .font(.body)
-                                Spacer()
-                                Toggle("", isOn: $isDarkMode)
-                                    .labelsHidden()
-                                    .tint(AIHubTheme.emerald)
-                            }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 12)
-
-                            Divider().padding(.leading, 50)
-
-                            Button {
-                                manager.loadHome()
-                            } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: "house")
-                                        .font(.body)
-                                        .foregroundStyle(.secondary)
-                                        .frame(width: 24)
-                                    Text("回到控制台首页")
-                                        .font(.body)
-                                        .foregroundStyle(.primary)
-                                    Spacer()
-                                    Image(systemName: "chevron.right")
-                                        .font(.caption)
-                                        .foregroundStyle(.tertiary)
-                                }
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 12)
-                            }
-                            .buttonStyle(.plain)
-
-                            Divider().padding(.leading, 50)
-
-                            Button(role: .destructive) {
-                                manager.clearCacheAndReload()
-                            } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: "trash")
-                                        .font(.body)
-                                        .frame(width: 24)
-                                    Text("清除登录与网页缓存")
-                                        .font(.body)
-                                    Spacer()
-                                }
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 12)
-                            }
-                        }
-                        .background(Color(uiColor: .secondarySystemGroupedBackground))
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                Section("服务与推广") {
+                    ForEach(ConsoleSection.serviceItems) { item in
+                        SectionNavRow(item: item)
                     }
                 }
-                .padding(16)
+
+                Section("显示与会话") {
+                    HStack(spacing: 12) {
+                        SettingsIconBadge(systemName: "moon.fill", color: .indigo)
+                        Toggle("深色模式", isOn: $isDarkMode)
+                            .tint(AIHubTheme.emerald)
+                    }
+
+                    Button {
+                        Haptics.selection()
+                        manager.loadHome()
+                    } label: {
+                        HStack(spacing: 12) {
+                            SettingsIconBadge(systemName: "house.fill", color: AIHubTheme.emerald)
+                            Text("回到控制台首页")
+                                .foregroundStyle(.primary)
+                        }
+                    }
+                }
+
+                Section {
+                    Button(role: .destructive) {
+                        manager.clearCacheAndReload()
+                    } label: {
+                        HStack(spacing: 12) {
+                            SettingsIconBadge(systemName: "trash.fill", color: .red)
+                            Text("清除登录与网页缓存")
+                        }
+                    }
+                }
             }
-            .background(Color(uiColor: .systemGroupedBackground))
-            .navigationTitle("服务与我的")
+            .listStyle(.insetGrouped)
+            .navigationTitle("我的")
+            .navigationBarTitleDisplayMode(.large)
         }
     }
 }
 
-// MARK: - Shared Components
+// MARK: - Apple-HIG Reusable Components
 
-private struct SectionCardGroup: View {
-    @EnvironmentObject private var manager: ConsoleWebManager
-    let title: String
-    let items: [ConsoleSection]
-    let activeSection: ConsoleSection
-    let colorScheme: ColorScheme
+private struct SectionNavRow: View {
+    let item: ConsoleSection
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title)
-                .font(.footnote.weight(.medium))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 4)
+        NavigationLink {
+            ConsoleDetailWebView(section: item)
+        } label: {
+            HStack(spacing: 12) {
+                SettingsIconBadge(systemName: item.systemImage, color: item.badgeColor)
 
-            VStack(spacing: 6) {
-                ForEach(items) { item in
-                    let isSelected = activeSection == item
-                    NavigationLink {
-                        ConsoleDetailWebView(section: item)
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: item.systemImage)
-                                .font(.body)
-                                .foregroundStyle(isSelected ? AIHubTheme.emerald : .secondary)
-                                .frame(width: 24)
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(item.title)
-                                    .font(.body.weight(isSelected ? .semibold : .regular))
-                                    .foregroundStyle(isSelected ? AIHubTheme.emerald : .primary)
-                                Text(item.subtitle)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-
-                            Spacer()
-
-                            Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(isSelected ? AIHubTheme.emerald : Color(uiColor: .tertiaryLabel))
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 12)
-                        .background(
-                            isSelected
-                            ? AIHubTheme.activePillBackground(for: colorScheme)
-                            : Color(uiColor: .secondarySystemGroupedBackground)
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.title)
+                        .font(.body)
+                        .foregroundStyle(.primary)
+                    Text(item.subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
             }
+            .padding(.vertical, 2)
         }
+    }
+}
+
+private struct SettingsIconBadge: View {
+    let systemName: String
+    let color: Color
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 7, style: .continuous)
+            .fill(color.gradient)
+            .frame(width: 29, height: 29)
+            .overlay(
+                Image(systemName: systemName)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white)
+            )
     }
 }
 
@@ -370,31 +286,6 @@ private struct ConsoleDetailWebView: View {
     }
 }
 
-private struct BrandLogoHeader: View {
-    var body: some View {
-        HStack(spacing: 8) {
-            BrandBadge(size: 26)
-            Text("AIHub")
-                .font(.headline.weight(.bold))
-        }
-    }
-}
-
-private struct BrandBadge: View {
-    let size: CGFloat
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
-            .fill(AIHubTheme.brandBlue)
-            .frame(width: size, height: size)
-            .overlay(
-                Text("AH")
-                    .font(.system(size: size * 0.42, weight: .bold))
-                    .foregroundStyle(.white)
-            )
-    }
-}
-
 private struct ConsoleMoreMenu: View {
     @EnvironmentObject private var manager: ConsoleWebManager
 
@@ -421,5 +312,11 @@ private struct ConsoleMoreMenu: View {
         } label: {
             Image(systemName: "ellipsis.circle")
         }
+    }
+}
+
+private enum Haptics {
+    static func selection() {
+        UISelectionFeedbackGenerator().selectionChanged()
     }
 }
