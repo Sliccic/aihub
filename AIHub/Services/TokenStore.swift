@@ -91,9 +91,53 @@ final class TokenStore {
         return Date().timeIntervalSince1970 * 1000 >= expiresAt
     }
 
+    /// Seconds until the access token expires (negative when already expired).
+    var secondsRemaining: TimeInterval? {
+        guard let expiresAt = expiresAt else { return nil }
+        return expiresAt / 1000 - Date().timeIntervalSince1970
+    }
+
+    // MARK: 自动续期用的登录凭据
+    //
+    // 站点把会话绑在 IP + User-Agent 上，换网（4G/WiFi 切换、运营商 NAT 变更）
+    // 时 refresh 也会被拒。想真正"不掉登录"，只能在 Keychain 里留一份登录凭据，
+    // 会话失效时静默换一次新 token。凭据只存在本机 Keychain
+    // (`kSecAttrAccessibleAfterFirstUnlock`)，退出登录即删除。
+
+    private let emailAccount = "login_email"
+    private let passwordAccount = "login_password"
+
+    var savedEmail: String? {
+        get { readString(emailAccount) }
+        set {
+            if let value = newValue, !value.isEmpty {
+                writeString(value, account: emailAccount)
+            } else {
+                delete(emailAccount)
+            }
+        }
+    }
+
+    var savedPassword: String? {
+        get { readString(passwordAccount) }
+        set {
+            if let value = newValue, !value.isEmpty {
+                writeString(value, account: passwordAccount)
+            } else {
+                delete(passwordAccount)
+            }
+        }
+    }
+
+    var hasSavedCredentials: Bool {
+        savedEmail?.isEmpty == false && savedPassword?.isEmpty == false
+    }
+
     func clearAll() {
         delete(accessTokenAccount)
         delete(refreshTokenAccount)
         delete(expiryAccount)
+        delete(emailAccount)
+        delete(passwordAccount)
     }
 }

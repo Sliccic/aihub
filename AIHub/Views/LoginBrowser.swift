@@ -1,4 +1,4 @@
-import SwiftUI
+﻿import SwiftUI
 import WebKit
 
 /// Mirrors the console webview's snapshot script: same localStorage keys, plus
@@ -69,9 +69,17 @@ struct LoginBrowser: UIViewRepresentable {
         config.allowsInlineMediaPlayback = true
         config.defaultWebpagePreferences.allowsContentJavaScript = true
         config.userContentController.add(context.coordinator, name: "loginSnapshot")
+        config.userContentController.add(context.coordinator, name: "credentialsSnapshot")
         config.userContentController.addUserScript(
             WKUserScript(source: loginSnapshotScript,
                          injectionTime: .atDocumentEnd,
+                         forMainFrameOnly: true)
+        )
+        // 登录页同样挂钩 `/auth/login` 请求，把账号密码留在 Keychain 里，
+        // 供换网 / token 过期后静默重登（不往登录页回灌旧 token）。
+        config.userContentController.addUserScript(
+            WKUserScript(source: ConsoleWebManager.bootstrapScript(includeTokens: false),
+                         injectionTime: .atDocumentStart,
                          forMainFrameOnly: true)
         )
 
@@ -90,6 +98,7 @@ struct LoginBrowser: UIViewRepresentable {
 
     static func dismantleUIView(_ webView: WKWebView, coordinator: Coordinator) {
         webView.configuration.userContentController.removeScriptMessageHandler(forName: "loginSnapshot")
+        webView.configuration.userContentController.removeScriptMessageHandler(forName: "credentialsSnapshot")
         webView.stopLoading()
         webView.navigationDelegate = nil
     }
@@ -97,9 +106,14 @@ struct LoginBrowser: UIViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         func userContentController(_ userContentController: WKUserContentController,
                                    didReceive message: WKScriptMessage) {
-            guard message.name == "loginSnapshot", let raw = message.body as? String else { return }
-            Task { @MainActor in
-                SessionStore.shared.adoptWebSessionJSON(raw)
+            guard let raw = message.body as? String else { return }
+            switch message.name {
+            case "loginSnapshot":
+                Task { @MainActor in SessionStore.shared.adoptWebSessionJSON(raw) }
+            case "credentialsSnapshot":
+                Task { @MainActor in SessionStore.shared.captureCredentialsJSON(raw) }
+            default:
+                break
             }
         }
     }

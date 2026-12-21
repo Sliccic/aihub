@@ -122,12 +122,18 @@ final class APIClient {
         let reason = object?["reason"] as? String
 
         if http.statusCode == 401 {
-            if allowRefresh, let refreshToken = TokenStore.shared.refreshToken, !refreshToken.isEmpty {
-                _ = try await refresher.refresh(using: self)
-                return try await resend(authorized)
+            if allowRefresh {
+                // 1) 正常换票；2) 换不动（换网/IP 变更导致 refresh 被拒）时用
+                //    Keychain 里的凭据静默重登；3) 都不行才标记需要重新登录。
+                if (try? await refresher.refresh(using: self)) != nil {
+                    return try await resend(authorized)
+                }
+                if await SessionStore.shared.silentRelogin() {
+                    return try await resend(authorized)
+                }
             }
-            TokenStore.shared.clearAll()
-            await MainActor.run { SessionStore.shared.markSignedOut() }
+            // 保留 Keychain 里的凭据，下次前台还能自动重登。
+            await MainActor.run { SessionStore.shared.markSignedOut(preserveCredentials: true) }
             throw APIError.sessionExpired
         }
         guard (200..<300).contains(http.statusCode), code == 0 else {
@@ -149,8 +155,7 @@ final class APIClient {
         let message = (object?["message"] as? String) ?? ""
         let reason = object?["reason"] as? String
         if http.statusCode == 401 {
-            TokenStore.shared.clearAll()
-            await MainActor.run { SessionStore.shared.markSignedOut() }
+            await MainActor.run { SessionStore.shared.markSignedOut(preserveCredentials: true) }
             throw APIError.sessionExpired
         }
         guard (200..<300).contains(http.statusCode), code == 0 else {

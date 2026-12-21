@@ -1,4 +1,4 @@
-import Foundation
+﻿import Foundation
 
 // MARK: - API DTOs
 //
@@ -355,6 +355,20 @@ struct ChannelMonitorItem: Decodable, Identifiable {
 }
 
 // MARK: - Auth
+
+struct LoginResponse: Decodable {
+    let accessToken: String
+    let refreshToken: String
+    let expiresIn: Int
+    let user: UserProfile?
+
+    enum CodingKeys: String, CodingKey {
+        case accessToken = "access_token"
+        case refreshToken = "refresh_token"
+        case expiresIn = "expires_in"
+        case user
+    }
+}
 
 struct RefreshTokenResponse: Decodable {
     let accessToken: String

@@ -1,4 +1,4 @@
-import SwiftUI
+﻿import SwiftUI
 import UIKit
 
 /// 原生个人资料 — `/user/profile` + `/user/aff`
@@ -19,6 +19,7 @@ struct ProfileView: View {
                 } else {
                     accountCard
                     quotaCard
+                    sessionCard
                     affiliateCard
                     actionsCard
                 }
@@ -79,6 +80,60 @@ struct ProfileView: View {
                 Text(errorMessage)
                     .font(.caption2)
                     .foregroundStyle(.orange)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(AIHubTheme.cardBackground(for: colorScheme))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(AIHubTheme.separator(for: colorScheme), lineWidth: 0.8)
+        )
+    }
+
+    /// 登录持久化：token 到期前自动续期，换网导致 refresh 被拒时用保存的
+    /// 账号密码静默重登一次。
+    private var sessionCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("登录状态")
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                if session.needsRelogin {
+                    Text("需要重新登录").font(.caption2).foregroundStyle(.orange)
+                } else if session.hasSavedCredentials {
+                    Text("已保存凭据").font(.caption2).foregroundStyle(AIHubTheme.iconEmerald)
+                } else {
+                    Text("仅靠 refresh token").font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+            Toggle("掉线自动重登（保存账号密码到本机钥匙串）", isOn: $session.autoRenewLogin)
+                .font(.caption)
+            if let saved = session.savedEmail, !saved.isEmpty {
+                Text("已记住：\(saved)")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            } else if session.autoRenewLogin {
+                Text("在网页登录页登录一次即可保存凭据；只保存在本机 Keychain，退出登录会删除。")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            HStack(spacing: 10) {
+                Button("立即续期") {
+                    Task {
+                        await session.renewSession(reason: "manual")
+                        manager.syncTokensToWebView()
+                    }
+                }
+                .font(.caption.weight(.semibold))
+                .buttonStyle(.bordered)
+
+                Button("重新登录") { showLoginCover = true }
+                    .font(.caption.weight(.semibold))
+                    .buttonStyle(.bordered)
             }
         }
         .padding(16)
