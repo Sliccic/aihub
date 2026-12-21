@@ -26,8 +26,8 @@ struct ProviderGroupDetailView: View {
     @State private var showLoginCover: Bool = false
     @State private var showCreateKey: Bool = false
     @State private var createdKey: APIKeyItem?
-    @State private var isFavorite: Bool = ProviderFavorites.isFavorite(group.id)
-    @State private var isHidden: Bool = ProviderFavorites.isHidden(group.id)
+    @State private var isFavorite: Bool = false
+    @State private var isHidden: Bool = false
     @State private var probeNote: String?
     @State private var isTesting: Bool = false
 
@@ -60,7 +60,11 @@ struct ProviderGroupDetailView: View {
                 }
             }
             .safeAreaInset(edge: .bottom) { actionBar }
-            .task { await loadAll() }
+            .task {
+                isFavorite = ProviderFavorites.isFavorite(group.id)
+                isHidden = ProviderFavorites.isHidden(group.id)
+                await loadAll()
+            }
             .onChange(of: seriesRange) { _ in Task { await loadSeries() } }
             .fullScreenCover(item: $previewImage) { image in
                 ImagePreviewSheet(image: image)

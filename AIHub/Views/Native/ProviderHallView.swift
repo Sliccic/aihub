@@ -81,7 +81,7 @@ struct ProviderHallView: View {
             favorites = ProviderFavorites.favorites()
             hidden = ProviderFavorites.hiddenGroups()
         }
-        .onChange(of: openedGroup) { value in
+        .onChange(of: openedGroup?.id) { value in
             if value == nil {
                 favorites = ProviderFavorites.favorites()
                 hidden = ProviderFavorites.hiddenGroups()
