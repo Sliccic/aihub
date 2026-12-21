@@ -88,6 +88,8 @@ struct APIKeyItem: Decodable {
 
 extension APIKeyItem: Identifiable {}
 
+extension APIKeyRef: Identifiable {}
+
 struct APIKeyGroup: Decodable {
     let id: Int64
     let name: String
