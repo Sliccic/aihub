@@ -35,6 +35,10 @@ final class APIClient {
     static let siteBaseURL = URL(string: "https://aihub.dog")!
     static let apiPrefix = "https://aihub.dog/api/v1"
 
+    /// 供应商大厅在 v2 命名空间下（站点自己的 `baseURL` 选择器 `k(2)` 就是
+    /// 把 `/api/v1` 换成 `/api/v2`）。
+    static let apiV2Prefix = "https://aihub.dog/api/v2"
+
     /// Must stay identical to the WKWebView user agent: the backend binds the
     /// session to an IP+User-Agent fingerprint and rejects mismatches.
     static let userAgent =
@@ -71,8 +75,9 @@ final class APIClient {
                  _ path: String,
                  query: [URLQueryItem] = [],
                  body: [String: Any]? = nil,
+                 base: String = APIClient.apiPrefix,
                  allowRefresh: Bool = true) async throws -> Any {
-        guard var components = URLComponents(string: APIClient.apiPrefix + path) else {
+        guard var components = URLComponents(string: base + path) else {
             throw APIError.badResponse
         }
         if !query.isEmpty {

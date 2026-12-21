@@ -11,6 +11,8 @@ struct SectionDestination: View {
         switch section {
         case .dashboard:
             DashboardView()
+        case .providers:
+            ProviderHallView()
         case .apiKeys:
             KeysView()
         case .redeem:
