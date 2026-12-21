@@ -81,20 +81,34 @@ node tools/verify-routes.mjs --offline
 | 我的订单 | `/orders` | `GET /payment/orders/my`、`POST /payment/orders/:id/cancel` |
 | 渠道状态 | `/monitor` | `GET /channel-monitors` |
 | 邀请返利 | `/affiliate` | `GET /user/aff`、`POST /user/aff/transfer` |
+| 发票 | `/invoices` | `GET /invoices/eligible-orders`、`GET /invoices/my`、`POST /invoices` |
+| 支持工单 | `/tickets` | `GET /tickets`、`GET /tickets/categories`、`POST /tickets`、`GET /tickets/:id`、`GET /tickets/:id/messages`、`POST /tickets/:id/replies`、`POST /tickets/:id/close` |
 | 兑换额度 | `/redeem` | `POST /redeem`、`GET /redeem/history` |
 | 个人资料 | `/profile` | `GET /user/profile`、`GET /user/aff`、`POST /auth/logout` |
 
 `SectionDestination` 是「原生 / 网页」的唯一判定点：`ConsoleSection.hasNativeScreen` 为真走原生视图，
 否则回落到同名网页页，所以同一个入口在底部 Dock、资产列表、我的列表、仪表盘快捷入口里表现永远一致。
 
-仍然留在 WebView 的页面只有四类，都是有强制理由的：
+仍然留在 WebView 的页面：
 
 | 页面 | 为什么保留网页 | 
 |---|---|
 | 供应商大厅 `/providers` | 商品详情、评价、模型清单由站点实时聚合，且带富文本与图片墙 |
 | 购买/充值 `/top-up`、订阅购买 | 支付走 Stripe / Airwallex / 收银台回调，必须使用站点自己的支付页与 3DS 流程 |
-| 发票 `/invoices`、工单 `/tickets` | 这两个 API 只在线上后端版本里存在（本地后端代码库还没有对应 handler），接口契约需要按线上响应固化后再原生实现 |
+| 密钥用量 `/key-usage`、可用渠道 `/available-channels` | 展示按 key 的日粒度曲线与按分组的实时价格矩阵，是查询型图表页 |
 | 批量生图指南 `/batch-image` | 站点上是带代码示例的说明页，没有需要调用的数据接口 |
+
+### 关于 `/invoices` 与 `/tickets` 的字段来源
+
+本地后端源码（`Wei-Shaw/sub2api` 快照）里没有发票/工单的 handler，线上部署版本更新。
+因此这两个页面的字段是从**线上前端 bundle** 反推的：
+
+- `InvoicesView-*.js`：提交体 `{payment_order_ids, company_title, tax_number, email, user_note}`；
+- `invoice-*.js`：申请单展示字段 `createdAt/completedAt/status/amount/companyTitle/taxNumber/email/userNote/orderCount/payment_order_ids`；
+- `ticketUnread-*.js`：`GET /tickets`、`/tickets/categories`、`/tickets/:id`、`/tickets/:id/messages`、`POST /tickets`（**multipart**：`category_id`/`title`/`body`）、`POST /tickets/:id/replies`（**multipart** + `version` + `Idempotency-Key`）、`POST /tickets/:id/close`。
+
+因为线上 DTO 存在 `snake_case` 与 `camelCase` 混用，`Models/DecodingHelpers.swift` 用别名查找解码，
+`AnyCodable` 风格的宽容解析保证字段改名时页面变空而不是解码崩溃。
 
 网页页里 App 会隐藏站点自带的一套导航外壳，避免和原生 Dock 重复：
 

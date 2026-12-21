@@ -249,7 +249,7 @@ enum ConsoleSection: String, CaseIterable, Identifiable {
         switch self {
         case .dashboard, .apiKeys, .redeem, .profile,
              .usageLogs, .mySubscriptions, .myOrders,
-             .channelStatus, .affiliate:
+             .channelStatus, .affiliate, .invoices, .tickets:
             return true
         default:
             return false

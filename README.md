@@ -11,6 +11,8 @@
 | 我的订单 | `/orders` | `/payment/orders/my`、`/payment/orders/:id/cancel` |
 | 渠道状态 | `/monitor` | `/channel-monitors` |
 | 邀请返利 | `/affiliate` | `/user/aff`、`/user/aff/transfer` |
+| 发票 | `/invoices` | `/invoices/eligible-orders`、`/invoices/my`、`/invoices` |
+| 支持工单 | `/tickets` | `/tickets`、`/tickets/categories`、`/tickets/:id/messages`、multipart 提交/回复 |
 | 兑换额度 | `/redeem` | `/redeem`、`/redeem/history` |
 | 个人资料 | `/profile` | `/user/profile`、`/user/aff`、`/auth/logout` |
 

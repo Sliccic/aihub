@@ -197,6 +197,37 @@ final class APIClient {
         return try APIClient.decode(type, from: payload)
     }
 
+    /// `multipart/form-data` POST — required by the ticket endpoints, which are
+    /// declared as `Content-Type: undefined` + `FormData` in the website's own
+    /// API module (so attachments can ride along).
+    func postMultipart<T: Decodable>(_ type: T.Type,
+                                     path: String,
+                                     fields: [String: String],
+                                     idempotencyKey: String? = nil) async throws -> T {
+        let boundary = "Boundary-\(UUID().uuidString)"
+        var body = Data()
+        for (key, value) in fields {
+            body.append(Data("--\(boundary)\r\n".utf8))
+            body.append(Data("Content-Disposition: form-data; name=\"\(key)\"\r\n\r\n".utf8))
+            body.append(Data("\(value)\r\n".utf8))
+        }
+        body.append(Data("--\(boundary)--\r\n".utf8))
+
+        guard let url = URL(string: APIClient.apiPrefix + path) else {
+            throw APIError.badResponse
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        if let idempotencyKey = idempotencyKey {
+            request.setValue(idempotencyKey, forHTTPHeaderField: "Idempotency-Key")
+        }
+        request.httpBody = body
+
+        let payload: Any = try await send(request, allowRefresh: true)
+        return try APIClient.decode(type, from: payload)
+    }
+
     static func decode<T: Decodable>(_ type: T.Type, from payload: Any) throws -> T {
         let data = try JSONSerialization.data(withJSONObject: payload, options: [.fragmentsAllowed])
         return try JSONDecoder().decode(T.self, from: data)

@@ -27,6 +27,10 @@ struct SectionDestination: View {
             ChannelStatusView()
         case .affiliate:
             AffiliateView()
+        case .invoices:
+            InvoicesView()
+        case .tickets:
+            TicketsView()
         default:
             WebRouteView(section: section)
         }
