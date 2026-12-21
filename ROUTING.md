@@ -72,15 +72,29 @@ node tools/verify-routes.mjs --offline
 原生页面直接调用站点自己的 JSON API（`https://aihub.dog/api/v1`，`Authorization: Bearer <auth_token>`，
 响应信封 `{code,message,data}`），不经过 WebView：
 
-| 原生页 | 用到的接口（与网页完全一致） |
-|---|---|
-| 仪表盘 | `GET /user/profile`、`GET /usage/dashboard/stats`、`GET /subscriptions/active` |
-| API 密钥 | `GET /keys`、`POST /keys`、`PUT /keys/:id`、`DELETE /keys/:id` |
-| 兑换额度 | `POST /redeem`、`GET /redeem/history` |
-| 个人资料 | `GET /user/profile`、`GET /user/aff`、`POST /auth/logout` |
+| 原生页 | 站点路径 | 用到的接口（与网页完全一致） |
+|---|---|---|
+| 仪表盘 | `/dashboard` | `GET /user/profile`、`GET /usage/dashboard/stats`、`GET /subscriptions/active` |
+| API 密钥 | `/keys` | `GET /keys`、`POST /keys`、`PUT /keys/:id`、`DELETE /keys/:id` |
+| 使用记录 | `/usage` | `GET /usage`（分页）、`GET /usage/stats` |
+| 我的订阅 | `/subscriptions` | `GET /subscriptions`、`GET /subscriptions/progress` |
+| 我的订单 | `/orders` | `GET /payment/orders/my`、`POST /payment/orders/:id/cancel` |
+| 渠道状态 | `/monitor` | `GET /channel-monitors` |
+| 邀请返利 | `/affiliate` | `GET /user/aff`、`POST /user/aff/transfer` |
+| 兑换额度 | `/redeem` | `POST /redeem`、`GET /redeem/history` |
+| 个人资料 | `/profile` | `GET /user/profile`、`GET /user/aff`、`POST /auth/logout` |
 
-其余页面（供应商大厅、使用记录、订阅购买、订单、发票、工单、返利……）仍在 WebView 里，
-但一律是**精确路由加载**，并且每个原生页面右上角都有 Safari 图标可直接跳到同名网页页做对照。
+`SectionDestination` 是「原生 / 网页」的唯一判定点：`ConsoleSection.hasNativeScreen` 为真走原生视图，
+否则回落到同名网页页，所以同一个入口在底部 Dock、资产列表、我的列表、仪表盘快捷入口里表现永远一致。
+
+仍然留在 WebView 的页面只有四类，都是有强制理由的：
+
+| 页面 | 为什么保留网页 | 
+|---|---|
+| 供应商大厅 `/providers` | 商品详情、评价、模型清单由站点实时聚合，且带富文本与图片墙 |
+| 购买/充值 `/top-up`、订阅购买 | 支付走 Stripe / Airwallex / 收银台回调，必须使用站点自己的支付页与 3DS 流程 |
+| 发票 `/invoices`、工单 `/tickets` | 这两个 API 只在线上后端版本里存在（本地后端代码库还没有对应 handler），接口契约需要按线上响应固化后再原生实现 |
+| 批量生图指南 `/batch-image` | 站点上是带代码示例的说明页，没有需要调用的数据接口 |
 
 网页页里 App 会隐藏站点自带的一套导航外壳，避免和原生 Dock 重复：
 

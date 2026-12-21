@@ -193,8 +193,8 @@ struct DashboardView: View {
 
     private func quickLink(_ section: ConsoleSection, _ icon: String, _ tint: Color) -> some View {
         NavigationLink {
-            if section == .redeem {
-                RedeemView()
+            if section.hasNativeScreen {
+                SectionDestination(section: section)
             } else {
                 WebRouteView(section: section)
             }

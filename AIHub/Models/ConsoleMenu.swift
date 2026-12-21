@@ -247,8 +247,12 @@ enum ConsoleSection: String, CaseIterable, Identifiable {
     /// Sections that have a first-class native screen.
     var hasNativeScreen: Bool {
         switch self {
-        case .dashboard, .apiKeys, .redeem, .profile: return true
-        default: return false
+        case .dashboard, .apiKeys, .redeem, .profile,
+             .usageLogs, .mySubscriptions, .myOrders,
+             .channelStatus, .affiliate:
+            return true
+        default:
+            return false
         }
     }
 

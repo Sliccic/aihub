@@ -226,6 +226,134 @@ struct AffiliateDetail: Decodable {
     }
 }
 
+// MARK: - Generic pagination
+//
+// The site's `response.Paginated` envelope: `{items,total,page,page_size,pages}`.
+
+struct Page<Item: Decodable>: Decodable {
+    let items: [Item]
+    let total: Int64
+    let page: Int
+    let pageSize: Int
+    let pages: Int
+
+    enum CodingKeys: String, CodingKey {
+        case items, total, page, pages
+        case pageSize = "page_size"
+    }
+}
+
+// MARK: - Usage (使用记录 / 额度使用)
+
+/// Mirrors `dto.UsageLog` — only the fields the buyer console renders.
+struct UsageLogItem: Decodable, Identifiable {
+    let id: Int64
+    let model: String
+    let inputTokens: Int
+    let outputTokens: Int
+    let cacheReadTokens: Int?
+    let totalCost: Double
+    let actualCost: Double
+    let createdAt: String?
+    let durationMs: Int?
+    let apiKey: APIKeyRef?
+
+    enum CodingKeys: String, CodingKey {
+        case id, model
+        case inputTokens = "input_tokens"
+        case outputTokens = "output_tokens"
+        case cacheReadTokens = "cache_read_tokens"
+        case totalCost = "total_cost"
+        case actualCost = "actual_cost"
+        case createdAt = "created_at"
+        case durationMs = "duration_ms"
+        case apiKey = "api_key"
+    }
+
+    var totalTokens: Int { inputTokens + outputTokens + (cacheReadTokens ?? 0) }
+}
+
+struct APIKeyRef: Decodable {
+    let id: Int64
+    let name: String?
+}
+
+/// Mirrors `usagestats.UsageStats`.
+struct UsageStats: Decodable {
+    let totalRequests: Int64
+    let totalInputTokens: Int64
+    let totalOutputTokens: Int64
+    let totalTokens: Int64
+    let totalCost: Double
+    let totalActualCost: Double
+    let averageDurationMs: Double
+
+    enum CodingKeys: String, CodingKey {
+        case totalRequests = "total_requests"
+        case totalInputTokens = "total_input_tokens"
+        case totalOutputTokens = "total_output_tokens"
+        case totalTokens = "total_tokens"
+        case totalCost = "total_cost"
+        case totalActualCost = "total_actual_cost"
+        case averageDurationMs = "average_duration_ms"
+    }
+}
+
+// MARK: - Orders (我的订单)
+
+/// Mirrors the backend's `PaymentOrderResult`.
+struct PaymentOrderItem: Decodable, Identifiable {
+    let id: Int64
+    let amount: Double
+    let payAmount: Double
+    let bonusAmount: Double?
+    let currency: String?
+    let paymentType: String?
+    let outTradeNo: String
+    let status: String
+    let orderType: String?
+    let createdAt: String?
+    let paidAt: String?
+    let completedAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, amount, currency, status
+        case payAmount = "pay_amount"
+        case bonusAmount = "bonus_amount"
+        case paymentType = "payment_type"
+        case outTradeNo = "out_trade_no"
+        case orderType = "order_type"
+        case createdAt = "created_at"
+        case paidAt = "paid_at"
+        case completedAt = "completed_at"
+    }
+
+    var isCancellable: Bool { status == "pending" || status == "created" }
+}
+
+// MARK: - Channel monitors (渠道状态)
+
+/// Mirrors `channelMonitorUserListItem`.
+struct ChannelMonitorItem: Decodable, Identifiable {
+    let id: Int64
+    let name: String
+    let provider: String?
+    let groupName: String?
+    let primaryModel: String?
+    let primaryStatus: String?
+    let primaryLatencyMs: Int?
+    let availability7d: Double?
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, provider
+        case groupName = "group_name"
+        case primaryModel = "primary_model"
+        case primaryStatus = "primary_status"
+        case primaryLatencyMs = "primary_latency_ms"
+        case availability7d = "availability_7d"
+    }
+}
+
 // MARK: - Auth
 
 struct RefreshTokenResponse: Decodable {

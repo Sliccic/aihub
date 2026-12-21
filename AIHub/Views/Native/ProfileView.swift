@@ -100,7 +100,7 @@ struct ProfileView: View {
                     .font(.subheadline.weight(.semibold))
                 Spacer()
                 NavigationLink {
-                    WebRouteView(section: .affiliate)
+                    AffiliateView()
                 } label: {
                     Text("明细")
                         .font(.caption.weight(.semibold))

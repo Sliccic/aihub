@@ -85,12 +85,9 @@ private struct SegmentedConsoleTab: View {
 
     @ViewBuilder
     private var sectionContent: some View {
-        switch currentSection {
-        case .dashboard:
-            DashboardView()
-        case .apiKeys:
-            KeysView()
-        default:
+        if currentSection.hasNativeScreen {
+            SectionDestination(section: currentSection)
+        } else {
             EmbeddedWebRoute(section: currentSection)
         }
     }
@@ -146,20 +143,15 @@ private struct BillingMenuView: View {
 
     @ViewBuilder
     private func destinationRow(_ item: ConsoleSection) -> some View {
-        switch item {
-        case .redeem:
-            SectionNavRow(item: item) {
-                RedeemView()
-            }
-            .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
-            .listRowSeparatorTint(AIHubTheme.separator(for: colorScheme))
-        default:
-            SectionNavRow(item: item) {
+        SectionNavRow(item: item) {
+            if item.hasNativeScreen {
+                SectionDestination(section: item)
+            } else {
                 WebRouteView(section: item)
             }
-            .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
-            .listRowSeparatorTint(AIHubTheme.separator(for: colorScheme))
         }
+        .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
+        .listRowSeparatorTint(AIHubTheme.separator(for: colorScheme))
     }
 }
 
@@ -234,7 +226,11 @@ private struct MineMenuView: View {
             Section("服务与推广") {
                 ForEach(ConsoleSection.serviceItems) { item in
                     SectionNavRow(item: item) {
-                        WebRouteView(section: item)
+                        if item.hasNativeScreen {
+                            SectionDestination(section: item)
+                        } else {
+                            WebRouteView(section: item)
+                        }
                     }
                     .listRowBackground(AIHubTheme.cardBackground(for: colorScheme))
                     .listRowSeparatorTint(AIHubTheme.separator(for: colorScheme))
