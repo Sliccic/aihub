@@ -2,57 +2,88 @@ import Foundation
 
 // MARK: - 供应商大厅（/providers）
 //
-// 数据来自 `/api/v2/public/providers`，是站点自己的**目录压缩格式**：
+// 线上 `/api/v2/public/providers?view=catalogue` 返回的是**目录压缩格式**：
 //
 //   { "catalogue_version": 1,
-//     "catalogue_values": [ ...共享值池... ],
-//     "items": [ { "id": 12, "name": 3, "groups": 7,
-//                  "catalogue_refs": { "name": 3, "groups": 7 } } ] }
+//     "catalogue_values": [ ...共享值池(3919 项)... ],
+//     "items": [ { "group_id": 634, "platform": "openai",
+//                  "public_detail": 812, "catalogue_refs": {"public_detail": 812},
+//                  "catalogue_models": {"gpt-6.1-sol": 1203}, ... } ] }
 //
-// 每个 item 的字段值是 `catalogue_values` 的下标，前端 `Un()` 负责还原；
-// 这里做同样的事，然后按 snake_case 字段读出来。
+// —— items 的每一行就是一个**分组**（628 行），字段值是 `catalogue_values`
+// 的下标。这里做和前端 `Un()` 一样的还原，再按真实字段读出来：
+//   public_detail（供应商展示名）、rate_multiplier（倍率）、available、
+//   reputation.stars、model_cards[]/group_models[]（模型与单价）、
+//   user_latency_ms、success_rates。
 
 struct ProviderItem: Identifiable {
     let id: String
     let name: String
     let platform: String
-    let status: String?
-    let groups: [ProviderGroup]
+    let groups: [ProviderGroupRow]
 
     var bestMultiplier: Double {
-        groups.compactMap { $0.effectiveMultiplier ?? $0.multiplier }.min() ?? .infinity
+        groups.compactMap { $0.multiplier }.min() ?? .infinity
+    }
+
+    var bestStars: Double? {
+        groups.compactMap { $0.stars }.max()
     }
 }
 
-struct ProviderGroup: Identifiable {
-    let id: String
-    let name: String
-    let multiplier: Double?
-    let effectiveMultiplier: Double?
-    let models: [String]
-    let latencyMs: Int?
-    let available: Bool?
-    let price: Double?
+struct ProviderGroupRow: Identifiable {
+    let id: Int64
+    let code: String
     let providerName: String
     let platform: String
+    let multiplier: Double?
+    let available: Bool
+    let stars: Double?
+    let latencyMs: Int?
+    let successRate: Double?
+    let models: [GroupModelRow]
 
-    var displayMultiplier: Double? { effectiveMultiplier ?? multiplier }
+    var displayName: String { code.isEmpty ? "分组 #\(id)" : code }
+}
+
+struct GroupModelRow: Identifiable {
+    let id: String
+    let model: String
+    let alias: String?
+    let inputPerMillion: Double?
+    let outputPerMillion: Double?
+    let health: String?
+    let isImage: Bool
 }
 
 enum ProviderHallParser {
-    static func parse(_ payload: Any) -> [ProviderItem] {
-        guard let root = payload as? [String: Any] else {
-            if let list = payload as? [[String: Any]] {
-                return list.compactMap { provider(from: resolve($0, values: []), fallbackValues: []) }
-            }
-            return []
-        }
+    static func providerItems(_ payload: Any) -> [ProviderItem] {
+        guard let root = payload as? [String: Any] else { return [] }
         let values = root["catalogue_values"] as? [Any] ?? []
         let rawItems = root["items"] as? [[String: Any]] ?? []
-        return rawItems.compactMap { provider(from: resolve($0, values: values), fallbackValues: values) }
+
+        var grouped: [String: (platform: String, rows: [ProviderGroupRow])] = [:]
+        var order: [String] = []
+
+        for raw in rawItems {
+            let resolved = resolve(raw, values: values)
+            guard let row = groupRow(resolved) else { continue }
+            if grouped[row.providerName] == nil {
+                grouped[row.providerName] = (row.platform, [])
+                order.append(row.providerName)
+            }
+            grouped[row.providerName]?.rows.append(row)
+        }
+
+        return order.compactMap { name in
+            guard let entry = grouped[name], !entry.rows.isEmpty else { return nil }
+            return ProviderItem(id: name,
+                                name: name,
+                                platform: entry.platform,
+                                groups: entry.rows.sorted { $0.id < $1.id })
+        }
     }
 
-    /// 把 `catalogue_refs` 里的下标换成真实值。
     private static func resolve(_ item: [String: Any], values: [Any]) -> [String: Any] {
         var dict = item
         if let refs = item["catalogue_refs"] as? [String: Any] {
@@ -60,7 +91,6 @@ enum ProviderHallParser {
                 guard let index = int(rawIndex), index >= 0, index < values.count else { continue }
                 dict[key] = values[index]
             }
-            dict.removeValue(forKey: "catalogue_refs")
         }
         if let models = item["catalogue_models"] as? [String: Any] {
             var summary: [String: Any] = [:]
@@ -69,88 +99,82 @@ enum ProviderHallParser {
                 summary[key] = values[index]
             }
             dict["summary_models"] = summary
-            dict.removeValue(forKey: "catalogue_models")
         }
         return dict
     }
 
-    private static func provider(from dict: [String: Any], fallbackValues: [Any]) -> ProviderItem? {
-        let name = str(dict["name"]) ?? str(dict["provider_name"]) ?? str(dict["supplier_name"])
+    private static func groupRow(_ dict: [String: Any]) -> ProviderGroupRow? {
+        guard let groupID = int(dict["group_id"]) else { return nil }
+        let code = str(dict["code"]) ?? ""
+        let detail = str(dict["public_detail"]) ?? str(dict["name"]) ?? code
+        let providerName = detail.isEmpty ? (code.isEmpty ? "分组 #\(groupID)" : code) : detail
         let platform = str(dict["platform"]) ?? ""
-        let status = str(dict["status"])
+        let reputation = dict["reputation"] as? [String: Any]
+        let success = dict["success_rates"]
 
-        var groups: [ProviderGroup] = []
-        if let rawGroups = dict["groups"] {
-            groups = groupList(rawGroups, providerName: name ?? "供应商", platform: platform)
-        }
-        // 有些视图直接把分组当成条目返回（没有 groups 包装）
-        if groups.isEmpty, str(dict["group"]) != nil || dict["multiplier"] != nil || dict["effective_multiplier"] != nil {
-            if let single = group(from: dict, providerName: name ?? "供应商", platform: platform, index: 0) {
-                groups = [single]
-            }
-        }
-
-        guard let identifier = str(dict["id"]) ?? str(dict["group_id"]) ?? name, !groups.isEmpty else {
-            return nil
-        }
-        return ProviderItem(id: identifier,
-                            name: name ?? "供应商",
-                            platform: platform,
-                            status: status,
-                            groups: groups)
+        return ProviderGroupRow(id: Int64(groupID),
+                                code: code,
+                                providerName: providerName,
+                                platform: platform,
+                                multiplier: dbl(dict["rate_multiplier"]),
+                                available: bool(dict["available"]) ?? true,
+                                stars: reputation.flatMap { dbl($0["stars"]) },
+                                latencyMs: int(dict["user_latency_ms"]) ?? int(dict["probe_ttft_ms"]),
+                                successRate: successRate(success),
+                                models: models(dict))
     }
 
-    private static func groupList(_ raw: Any, providerName: String, platform: String) -> [ProviderGroup] {
-        if let array = raw as? [[String: Any]] {
-            return array.enumerated().compactMap { index, item in
-                group(from: item, providerName: providerName, platform: platform, index: index)
+    private static func models(_ dict: [String: Any]) -> [GroupModelRow] {
+        var rows: [GroupModelRow] = []
+        var seen: Set<String> = []
+
+        if let cards = dict["model_cards"] as? [[String: Any]] {
+            for card in cards {
+                let model = str(card["model"]) ?? str(card["alias"]) ?? ""
+                guard !model.isEmpty, !seen.contains(model) else { continue }
+                seen.insert(model)
+                let price = card["price"] as? [String: Any]
+                rows.append(GroupModelRow(id: model,
+                                          model: model,
+                                          alias: str(card["alias"]),
+                                          inputPerMillion: price.flatMap { dbl($0["input_per_million"]) },
+                                          outputPerMillion: price.flatMap { dbl($0["output_per_million"]) },
+                                          health: str(card["health"]),
+                                          isImage: bool(card["image"]) ?? false))
             }
         }
-        if let map = raw as? [String: Any] {
-            return map.values.enumerated().compactMap { index, value in
-                guard let item = value as? [String: Any] else { return nil }
-                return group(from: item, providerName: providerName, platform: platform, index: index)
+
+        if let groupModels = dict["group_models"] as? [[String: Any]] {
+            for item in groupModels {
+                let model = str(item["model"]) ?? ""
+                guard !model.isEmpty, !seen.contains(model) else { continue }
+                seen.insert(model)
+                let price = item["price"] as? [String: Any]
+                rows.append(GroupModelRow(id: model,
+                                          model: model,
+                                          alias: nil,
+                                          inputPerMillion: price.flatMap { dbl($0["input_per_million"]) },
+                                          outputPerMillion: price.flatMap { dbl($0["output_per_million"]) },
+                                          health: nil,
+                                          isImage: false))
             }
         }
-        if let array = raw as? [Any] {
-            return array.enumerated().compactMap { index, value in
-                guard let item = value as? [String: Any] else { return nil }
-                return group(from: item, providerName: providerName, platform: platform, index: index)
-            }
-        }
-        return []
+
+        return rows.sorted { $0.model < $1.model }
     }
 
-    private static func group(from dict: [String: Any],
-                              providerName: String,
-                              platform: String,
-                              index: Int) -> ProviderGroup? {
-        let name = str(dict["group"]) ?? str(dict["group_name"]) ?? str(dict["name"]) ?? "分组 \(index + 1)"
-        let models = modelNames(dict["models"])
-            + modelNames(dict["summary_models"])
-            + modelNames(dict["model_cards"])
-        let identifier = str(dict["group_id"]) ?? str(dict["id"]) ?? "\(providerName)-\(name)-\(index)"
-        return ProviderGroup(id: identifier,
-                             name: name,
-                             multiplier: dbl(dict["multiplier"]) ?? dbl(dict["rate_multiplier"]),
-                             effectiveMultiplier: dbl(dict["effective_multiplier"]),
-                             models: Array(Set(models)).sorted(),
-                             latencyMs: int(dict["latency_ms"]),
-                             available: bool(dict["available"]),
-                             price: dbl(dict["price"]),
-                             providerName: providerName,
-                             platform: platform)
+    private static func successRate(_ raw: Any?) -> Double? {
+        if let value = raw as? Double { return normalizeRate(value) }
+        if let dict = raw as? [String: Any] {
+            for key in ["1h", "24h", "7d", "overall"] {
+                if let value = dbl(dict[key]) { return normalizeRate(value) }
+            }
+        }
+        return nil
     }
 
-    private static func modelNames(_ raw: Any?) -> [String] {
-        if let names = raw as? [String] { return names }
-        if let models = raw as? [[String: Any]] {
-            return models.compactMap { str($0["model"]) ?? str($0["name"]) ?? str($0["id"]) }
-        }
-        if let map = raw as? [String: Any] {
-            return map.keys.sorted()
-        }
-        return []
+    private static func normalizeRate(_ value: Double) -> Double {
+        value > 1 ? value / 100 : value
     }
 
     // MARK: 值提取

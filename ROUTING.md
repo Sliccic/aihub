@@ -75,7 +75,7 @@ node tools/verify-routes.mjs --offline
 | 原生页 | 站点路径 | 用到的接口（与网页完全一致） |
 |---|---|---|
 | 仪表盘 | `/dashboard` | `GET /user/profile`、`GET /usage/dashboard/stats`、`GET /subscriptions/active` |
-| 供应商大厅 | `/providers` | `GET /api/v2/public/providers?view=catalogue`（目录压缩格式，`ProviderHallParser` 还原 `catalogue_refs`） |
+| 供应商大厅 | `/providers` | `GET /api/v2/public/providers?view=catalogue`（目录压缩格式，`ProviderHallParser` 还原 `catalogue_refs`）；分组详情：`/public/providers/:id/multiplier-history`、`/public/providers/series?range=24h`、`/public/providers/:id/images`、`/public/providers/groups/:id/reviews`、`GET|PUT /provider-hall/groups/:id/review` |
 | API 密钥 | `/keys` | `GET /keys`、`POST /keys`、`PUT /keys/:id`、`DELETE /keys/:id` |
 | 使用记录 | `/usage` | `GET /usage`（分页）、`GET /usage/stats` |
 | 我的订阅 | `/subscriptions` | `GET /subscriptions`、`GET /subscriptions/progress` |
@@ -96,8 +96,10 @@ node tools/verify-routes.mjs --offline
 |---|---|
 | 购买/充值 `/top-up`、订阅购买 | 支付走 Stripe / Airwallex / 收银台回调，必须使用站点自己的支付页与 3DS 流程 |
 | 密钥用量 `/key-usage`、可用渠道 `/available-channels` | 展示按 key 的日粒度曲线与按分组的实时价格矩阵，是查询型图表页 |
-| 供应商大厅的倍率曲线 / 图片墙 / 评价 | v1 已原生（目录+筛选+分组+模型清单）；曲线、图片墙与评价体系（`series`、`multiplier-history`、`images`、`reviews`）仍留网页 |
 | 批量生图指南 `/batch-image` | 站点上是带代码示例的说明页，没有需要调用的数据接口 |
+
+供应商大厅已经全量原生：目录/筛选/分组（v1）、倍率历史曲线 + 24h 延迟曲线 + 检测图片墙（v2）、
+评价列表 + 我的评价读写（v3，`PUT /provider-hall/groups/:id/review`）。
 
 ### 关于 `/invoices` 与 `/tickets` 的字段来源
 
