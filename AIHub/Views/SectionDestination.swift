@@ -33,6 +33,14 @@ struct SectionDestination: View {
             InvoicesView()
         case .tickets:
             TicketsView()
+        case .topUp:
+            TopUpView()
+        case .keyUsage:
+            KeyUsageView()
+        case .availableChannels:
+            AvailableChannelsView()
+        case .batchImage:
+            BatchImageView()
         default:
             WebRouteView(section: section)
         }

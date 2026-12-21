@@ -1,13 +1,18 @@
-# AIHub iOS 3.0（真·客户端）
+﻿# AIHub iOS 3.0（真·客户端）
 
-`https://aihub.dog` 买家控制台的 iOS 客户端。**v3 不再是"套壳点文案"**：每个按钮绑定的都是站点 vue-router 路由表里的同一行路径，跳转后运行时二次校验；以下九个页面直接调站点 JSON API 用原生 SwiftUI 渲染，数据与网页版同源：
+`https://aihub.dog` 买家控制台的 iOS 客户端。**v3 不再是"套壳点文案"**：每个按钮绑定的都是站点 vue-router 路由表里的同一行路径，跳转后运行时二次校验；全部十六个控制台页面直接调站点 JSON API 用原生 SwiftUI 渲染，数据与网页版同源：
 
 | 原生页 | 站点路径 | 接口 |
 |---|---|---|
 | 仪表盘 | `/dashboard` | `/user/profile`、`/usage/dashboard/stats`、`/subscriptions/active` |
+| 供应商大厅 | `/providers` | `/api/v2/public/providers`（目录、倍率历史、延迟曲线、图片墙、评价读写） |
 | API 密钥 | `/keys` | `/keys` CRUD |
 | 使用记录 | `/usage` | `/usage`、`/usage/stats` |
+| 额度使用 | `/key-usage` | `/keys`、`/user/api-keys/:id/usage/daily` |
+| 可用渠道 | `/available-channels` | `/channels/available` |
+| 批量生图 | `/batch-image` | `/v1/images/batches`（用户 `sk-` 密钥） |
 | 我的订阅 | `/subscriptions` | `/subscriptions`、`/subscriptions/progress` |
+| 充值 | `/purchase` | `/payment/config`、`/payment/limits`、`/payment/orders` |
 | 我的订单 | `/orders` | `/payment/orders/my`、`/payment/orders/:id/cancel` |
 | 渠道状态 | `/monitor` | `/channel-monitors` |
 | 邀请返利 | `/affiliate` | `/user/aff`、`/user/aff/transfer` |
@@ -21,10 +26,10 @@
 
 ## 菜单结构
 
-- **工作台**：分段胶囊「仪表盘（原生）」｜「供应商大厅（网页 `/providers`）」
-- **接口**：分段胶囊「API 密钥（原生）」｜「使用记录（原生）」｜「密钥用量 `/key-usage`」「可用渠道 `/available-channels`」（网页）
-- **资产**：订阅与充值（原生我的订阅 / 网页购买）、订单与权益（原生我的订单 / 原生兑换 / 网页发票）、扩展（网页 `/key-usage`、`/available-channels`、`/batch-image`，原生 `/monitor`）
-- **我的**：原生个人资料、原生邀请返利、支持工单 `/tickets`（网页）、路由自检、深色模式、退出登录、清除缓存
+- **工作台**：分段胶囊「仪表盘（原生）」｜「供应商大厅（原生）」
+- **接口**：分段胶囊「API 密钥」「使用记录」「密钥用量 `/key-usage`」「可用渠道 `/available-channels`」（全部原生）
+- **资产**：订阅与充值（原生我的订阅 / 原生充值，收银台在 Safari 视图里），订单与权益（我的订单 / 兑换 / 发票）、扩展（额度使用、可用渠道、渠道状态、批量生图）全部原生
+- **我的**：个人资料、邀请返利、支持工单 `/tickets`、路由自检、深色模式、退出登录、清除缓存（全部原生）
 
 ## 登录
 

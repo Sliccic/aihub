@@ -86,17 +86,15 @@ node tools/verify-routes.mjs --offline
 | 支持工单 | `/tickets` | `GET /tickets`、`GET /tickets/categories`、`POST /tickets`、`GET /tickets/:id`、`GET /tickets/:id/messages`、`POST /tickets/:id/replies`、`POST /tickets/:id/close` |
 | 兑换额度 | `/redeem` | `POST /redeem`、`GET /redeem/history` |
 | 个人资料 | `/profile` | `GET /user/profile`、`GET /user/aff`、`POST /auth/logout` |
+| 充值 | `/purchase` | `GET /payment/config`、`GET /payment/limits`、`POST /payment/orders`、`POST /payment/orders/verify`、`GET /payment/orders/:id`、`POST /payment/orders/:id/cancel`；收银台链接用 `SFSafariViewController` 打开（3DS/支付宝唤起仍由站点页面完成） |
+| 额度使用 | `/key-usage` | `GET /keys`、`GET /user/api-keys/:id/usage/daily?days=30` |
+| 可用渠道 | `/available-channels` | `GET /channels/available`（当前部署返回空数组） |
+| 批量生图 | `/batch-image` | `GET/POST https://aihub.dog/v1/images/batches`（Bearer 用用户的 `sk-` 密钥，不是会话 JWT）、`GET /v1/images/batches/:id/items`、`POST /v1/images/batches/:id/cancel` |
 
 `SectionDestination` 是「原生 / 网页」的唯一判定点：`ConsoleSection.hasNativeScreen` 为真走原生视图，
 否则回落到同名网页页，所以同一个入口在底部 Dock、资产列表、我的列表、仪表盘快捷入口里表现永远一致。
 
-仍然留在 WebView 的页面：
-
-| 页面 | 为什么保留网页 | 
-|---|---|
-| 购买/充值 `/top-up`、订阅购买 | 支付走 Stripe / Airwallex / 收银台回调，必须使用站点自己的支付页与 3DS 流程 |
-| 密钥用量 `/key-usage`、可用渠道 `/available-channels` | 展示按 key 的日粒度曲线与按分组的实时价格矩阵，是查询型图表页 |
-| 批量生图指南 `/batch-image` | 站点上是带代码示例的说明页，没有需要调用的数据接口 |
+仍然留在 WebView 的页面：无。订阅购买（`/subscriptions/purchase`）等深层链接仍走网页页，因为它不是侧栏/资产列表的入口。
 
 供应商大厅已经全量原生：目录/筛选/分组（v1）、倍率历史曲线 + 24h 延迟曲线 + 检测图片墙（v2）、
 评价列表 + 我的评价读写（v3，`PUT /provider-hall/groups/:id/review`）。

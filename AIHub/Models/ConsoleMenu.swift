@@ -250,7 +250,7 @@ enum ConsoleSection: String, CaseIterable, Identifiable {
         case .dashboard, .apiKeys, .redeem, .profile,
              .usageLogs, .mySubscriptions, .myOrders,
              .channelStatus, .affiliate, .invoices, .tickets,
-             .providers:
+             .providers, .topUp, .keyUsage, .availableChannels, .batchImage:
             return true
         default:
             return false
