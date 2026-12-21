@@ -98,6 +98,20 @@ struct ProviderGroupRow: Identifiable {
     let popularityRank: Int?
     let popularityTotal: Int?
 
+    /// 详情卡片上网页展示的那些字段。
+    let detail: String?
+    let reviewCount: Int
+    let ratingBands: [Int]
+    let detectionState: String?
+    let detectionResultID: Int?
+    let detectionAttempt: Int?
+    let combinedGrid: String?
+    let effectiveMultiplier: Double?
+    let effectiveMultiplierReady: Bool
+    let probeState: String?
+    let lastProbedAt: String?
+    let longContextEnabled: Bool
+
     var displayName: String { code.isEmpty ? "分组 #\(id)" : code }
 
     var inputPriceRange: (min: Double, max: Double)? {
@@ -221,7 +235,54 @@ enum ProviderHallParser {
                                 rankScores: scores,
                                 warnings: warnings,
                                 popularityRank: popularity.flatMap { int($0["rank"]) },
-                                popularityTotal: popularity.flatMap { int($0["groups"]) })
+                                popularityTotal: popularity.flatMap { int($0["groups"]) },
+                                detail: str(dict["public_detail"]),
+                                reviewCount: reviewCount(reputation),
+                                ratingBands: ratingBands(reputation),
+                                detectionState: detectionState(dict),
+                                detectionResultID: detectionResultID(dict),
+                                detectionAttempt: detectionAttempt(dict),
+                                combinedGrid: str(dict["combined_grid"]),
+                                effectiveMultiplier: dbl(dict["effective_multiplier"]),
+                                effectiveMultiplierReady: bool(dict["effective_multiplier_ready"]) ?? false,
+                                probeState: str(dict["probe_state"]),
+                                lastProbedAt: str(dict["last_probed_at"]),
+                                longContextEnabled: bool(dict["long_context_pricing_enabled"]) ?? false)
+    }
+
+    /// `reputation.rating_bands[{votes, share}]` 的票数合计就是评价条数。
+    private static func reviewCount(_ reputation: [String: Any]?) -> Int {
+        guard let bands = reputation?["rating_bands"] as? [[String: Any]] else { return 0 }
+        return bands.reduce(0) { $0 + (int($1["votes"]) ?? 0) }
+    }
+
+    private static func ratingBands(_ reputation: [String: Any]?) -> [Int] {
+        guard let bands = reputation?["rating_bands"] as? [[String: Any]] else { return [] }
+        return bands.map { int($0["votes"]) ?? 0 }
+    }
+
+    /// 网页「模型检测结果：检测通过 / 编号 N」。
+    private static func detectionState(_ dict: [String: Any]) -> String? {
+        guard let detection = dict["model_detection"] as? [String: Any] else { return nil }
+        if let stages = detection["stages"] as? [String: Any],
+           let text = stages["text"] as? [String: Any],
+           let published = str(text["published_state"]) {
+            return published
+        }
+        return str(detection["status"])
+    }
+
+    private static func detectionResultID(_ dict: [String: Any]) -> Int? {
+        guard let detection = dict["model_detection"] as? [String: Any],
+              let presentation = detection["presentation"] as? [String: Any] else { return nil }
+        return int(presentation["result_id"])
+    }
+
+    private static func detectionAttempt(_ dict: [String: Any]) -> Int? {
+        guard let detection = dict["model_detection"] as? [String: Any],
+              let stages = detection["stages"] as? [String: Any],
+              let text = stages["text"] as? [String: Any] else { return nil }
+        return int(text["attempt"])
     }
 
     private static func models(_ dict: [String: Any]) -> [GroupModelRow] {

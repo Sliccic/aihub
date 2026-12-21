@@ -29,6 +29,9 @@ struct ProviderHallView: View {
     @State private var sort: SortMode = .multiplier
     @State private var onlyAvailable: Bool = false
     @State private var onlyImage: Bool = false
+    @State private var onlyFavorite: Bool = false
+    @State private var favorites: Set<Int64> = ProviderFavorites.favorites()
+    @State private var hidden: Set<Int64> = ProviderFavorites.hiddenGroups()
     @State private var expanded: Set<String> = []
     @State private var openedGroup: ProviderGroupRow?
     @State private var loadedAt: Date?
@@ -73,6 +76,16 @@ struct ProviderHallView: View {
         .refreshable { await reload() }
         .task {
             if providers.isEmpty { await reload() }
+        }
+        .onAppear {
+            favorites = ProviderFavorites.favorites()
+            hidden = ProviderFavorites.hiddenGroups()
+        }
+        .onChange(of: openedGroup) { value in
+            if value == nil {
+                favorites = ProviderFavorites.favorites()
+                hidden = ProviderFavorites.hiddenGroups()
+            }
         }
         .sheet(item: $openedGroup) { group in
             ProviderGroupDetailView(group: group)
@@ -130,6 +143,13 @@ struct ProviderHallView: View {
                 }
                 .buttonStyle(.plain)
 
+                Button {
+                    onlyFavorite.toggle()
+                } label: {
+                    filterChip(title: "仅收藏", active: onlyFavorite)
+                }
+                .buttonStyle(.plain)
+
                 Spacer()
 
                 if !expanded.isEmpty {
@@ -179,9 +199,16 @@ struct ProviderHallView: View {
     // MARK: 过滤 / 排序
 
     private var displayed: [ProviderItem] {
-        var result = providers
+        var result = providers.filter { provider in
+            !provider.groups.allSatisfy { hidden.contains($0.id) }
+        }
         if !platform.isEmpty {
             result = result.filter { $0.platform == platform }
+        }
+        if onlyFavorite {
+            result = result.filter { provider in
+                provider.groups.contains { favorites.contains($0.id) }
+            }
         }
         if onlyAvailable {
             result = result.filter { $0.isAvailable }
@@ -249,6 +276,11 @@ struct ProviderHallView: View {
                                     Text("\(provider.groups.count) 组")
                                         .font(.caption2)
                                         .foregroundStyle(.secondary)
+                                    if provider.groups.contains(where: { favorites.contains($0.id) }) {
+                                        Image(systemName: "star.fill")
+                                            .font(.system(size: 8))
+                                            .foregroundStyle(AIHubTheme.iconAmber)
+                                    }
                                     if provider.isAvailable {
                                         Text("可用").font(.caption2).foregroundStyle(AIHubTheme.iconEmerald)
                                     } else {

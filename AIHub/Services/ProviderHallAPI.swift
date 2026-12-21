@@ -116,8 +116,10 @@ enum ProviderHallAPI {
         }
     }
 
-    /// 24 小时延迟序列：`items[0].user_latency[{at, avg_ttft_ms, has_data}]`。
-    static func latency(groupID: Int64, range: String = "24h") async throws -> [LatencyPoint] {
+    /// 时序曲线：网页那张双线图 —— 实线是「全部样本平均耗时」
+    /// (`user_latency[].latency_ms/trimmed_avg_ttft_ms`)，虚线是「文字探测耗时」
+    /// (`probe_e2e_buckets[].e2e_ttft_ms`)。
+    static func series(groupID: Int64, range: String = "24h") async throws -> GroupSeries {
         let payload = try await APIClient.shared.request(
             "GET", "/public/providers/series",
             query: [URLQueryItem(name: "range", value: range),
@@ -125,15 +127,55 @@ enum ProviderHallAPI {
             base: base)
         guard let data = payload as? [String: Any],
               let items = data["items"] as? [[String: Any]],
-              let first = items.first,
-              let points = first["user_latency"] as? [[String: Any]] else { return [] }
-        return points.compactMap { point in
+              let first = items.first else {
+            return GroupSeries(range: range, samples: [], probes: [], latestProbeAt: nil,
+                               latestProbeStatus: nil, probeModel: nil, generatedAt: nil)
+        }
+
+        let samples: [LatencyPoint] = (first["user_latency"] as? [[String: Any]] ?? []).compactMap { point in
             guard ProviderHallParser.bool(point["has_data"]) == true,
                   let raw = ProviderHallParser.str(point["at"]),
-                  let date = DateParser.parse(raw),
-                  let ms = ProviderHallParser.dbl(point["avg_ttft_ms"]), ms > 0 else { return nil }
-            return LatencyPoint(at: date, ms: ms)
+                  let date = DateParser.parse(raw) else { return nil }
+            let ms = ProviderHallParser.dbl(point["latency_ms"])
+                ?? ProviderHallParser.dbl(point["trimmed_avg_ttft_ms"])
+                ?? ProviderHallParser.dbl(point["avg_ttft_ms"])
+            guard let value = ms, value > 0 else { return nil }
+            return LatencyPoint(at: date, ms: value)
         }
+
+        let probes: [LatencyPoint] = (first["probe_e2e_buckets"] as? [[String: Any]] ?? []).compactMap { bucket in
+            guard ProviderHallParser.bool(bucket["has_observation"]) != false,
+                  let raw = ProviderHallParser.str(bucket["bucket_start"]),
+                  let date = DateParser.parse(raw),
+                  let ms = ProviderHallParser.dbl(bucket["e2e_ttft_ms"]), ms > 0 else { return nil }
+            // bucket 是 14 分多钟的区间，画在区间中点上更贴近网页的观感。
+            return LatencyPoint(at: date.addingTimeInterval(420), ms: ms)
+        }
+
+        let hallMetrics = first["hall_metrics"] as? [String: Any]
+        let probeMeta = hallMetrics?["probe"] as? [String: Any]
+
+        let lastProbe: (String?, String?) = {
+            guard let buckets = first["probe_e2e_buckets"] as? [[String: Any]] else { return (nil, nil) }
+            let observed = buckets.filter { ProviderHallParser.bool($0["has_observation"]) == true }
+            let last = observed.max { lhs, rhs in
+                (ProviderHallParser.str(lhs["probed_at"]) ?? "") < (ProviderHallParser.str(rhs["probed_at"]) ?? "")
+            }
+            return (ProviderHallParser.str(last?["probed_at"]), ProviderHallParser.str(last?["status"]))
+        }()
+
+        return GroupSeries(range: ProviderHallParser.str(data["range"]) ?? range,
+                           samples: samples.sorted { $0.at < $1.at },
+                           probes: probes.sorted { $0.at < $1.at },
+                           latestProbeAt: lastProbe.0,
+                           latestProbeStatus: lastProbe.1,
+                           probeModel: ProviderHallParser.str(probeMeta?["model"]),
+                           generatedAt: ProviderHallParser.str(data["generated_at"]))
+    }
+
+    /// 只要样本线的旧入口。
+    static func latency(groupID: Int64, range: String = "24h") async throws -> [LatencyPoint] {
+        try await series(groupID: groupID, range: range).samples
     }
 
     /// 评价列表：`{items:[{public_id, stars, comment, author_label, date, floor_number, reply}]}`。
@@ -204,4 +246,15 @@ enum ProviderHallAPI {
         if raw.hasPrefix("http") { return URL(string: raw) }
         return URL(string: APIClient.siteBaseURL.absoluteString + raw)
     }
+}
+
+/// 一个分组的时序数据（实线样本 + 虚线探针）。
+struct GroupSeries {
+    let range: String
+    let samples: [LatencyPoint]
+    let probes: [LatencyPoint]
+    let latestProbeAt: String?
+    let latestProbeStatus: String?
+    let probeModel: String?
+    let generatedAt: String?
 }
