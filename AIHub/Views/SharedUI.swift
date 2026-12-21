@@ -79,6 +79,11 @@ struct SectionNavRow<Destination: View>: View {
     let item: ConsoleSection
     let destination: () -> Destination
 
+    init(item: ConsoleSection, @ViewBuilder destination: @escaping () -> Destination) {
+        self.item = item
+        self.destination = destination
+    }
+
     var body: some View {
         NavigationLink(destination: destination()) {
             HStack(spacing: 12) {
