@@ -1,4 +1,4 @@
-﻿import SwiftUI
+import SwiftUI
 import UIKit
 import WebKit
 
@@ -125,13 +125,13 @@ final class ConsoleWebManager: NSObject, ObservableObject, WKNavigationDelegate,
                          injectionTime: .atDocumentStart,
                          forMainFrameOnly: true)
         )
-        config.userContentController.add(WeakScriptHandler(self), name: "credentialsSnapshot")
 
         self.webView = WKWebView(frame: .zero, configuration: config)
         super.init()
 
         config.userContentController.add(WeakScriptHandler(self), name: "routeChanged")
         config.userContentController.add(WeakScriptHandler(self), name: "sessionSnapshot")
+        config.userContentController.add(WeakScriptHandler(self), name: "credentialsSnapshot")
 
         webView.translatesAutoresizingMaskIntoConstraints = false
         webView.customUserAgent = APIClient.userAgent
