@@ -31,15 +31,6 @@ struct ProfileView: View {
         .navigationTitle("个人资料")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                NavigationLink {
-                    WebRouteView(section: .profile)
-                } label: {
-                    Image(systemName: "safari")
-                }
-            }
-        }
         .refreshable { await load() }
         .task {
             if session.isSignedIn {

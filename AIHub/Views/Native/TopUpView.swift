@@ -1,4 +1,4 @@
-import SwiftUI
+﻿import SwiftUI
 
 /// 充值 / 订阅 — 原生渲染 `/purchase`
 /// 数据：`GET /payment/config`、`GET /payment/limits`、`POST /payment/orders`、
@@ -44,7 +44,6 @@ struct TopUpView: View {
         }
         .navigationTitle("充值 / 订阅")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { SafariToolbar(section: .topUp) }
         .refreshable { await reload() }
         .task {
             if config == nil { await reload() }

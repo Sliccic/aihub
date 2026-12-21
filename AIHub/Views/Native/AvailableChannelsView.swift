@@ -1,4 +1,4 @@
-import SwiftUI
+﻿import SwiftUI
 
 struct AvailableChannelGroup: Identifiable {
     let id: String
@@ -45,7 +45,6 @@ struct AvailableChannelsView: View {
         }
         .navigationTitle("可用渠道")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { SafariToolbar(section: .availableChannels) }
         .refreshable { await reload() }
         .task {
             if channels.isEmpty { await reload() }

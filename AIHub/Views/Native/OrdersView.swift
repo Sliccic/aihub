@@ -1,4 +1,4 @@
-import SwiftUI
+﻿import SwiftUI
 
 /// 我的订单 — native rendering of `/orders` (`GET /payment/orders/my`).
 struct OrdersView: View {
@@ -45,7 +45,6 @@ struct OrdersView: View {
         }
         .navigationTitle("我的订单")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { SafariToolbar(section: .myOrders) }
         .refreshable { await reload() }
         .task {
             if items.isEmpty { await reload() }

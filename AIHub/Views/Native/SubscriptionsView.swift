@@ -1,4 +1,4 @@
-import SwiftUI
+﻿import SwiftUI
 
 /// 我的订阅 — native rendering of `/subscriptions` (`GET /subscriptions`,
 /// `GET /subscriptions/summary`, `GET /subscriptions/progress`).
@@ -35,7 +35,6 @@ struct SubscriptionsView: View {
         }
         .navigationTitle("我的订阅")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { SafariToolbar(section: .mySubscriptions) }
         .refreshable { await reload() }
         .task {
             if items.isEmpty { await reload() }

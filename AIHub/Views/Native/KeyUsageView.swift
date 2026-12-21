@@ -44,7 +44,6 @@ struct KeyUsageView: View {
         }
         .navigationTitle("额度使用")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { SafariToolbar(section: .keyUsage) }
         .refreshable { await load(force: true) }
         .task { await load() }
         .onChange(of: selectedKeyID) { _ in

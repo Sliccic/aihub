@@ -1,4 +1,4 @@
-import SwiftUI
+﻿import SwiftUI
 
 /// 发票 — native rendering of `/invoices`
 /// (`GET /invoices/eligible-orders`, `GET /invoices/my`, `POST /invoices`).
@@ -52,7 +52,6 @@ struct InvoicesView: View {
         }
         .navigationTitle("发票")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { SafariToolbar(section: .invoices) }
         .refreshable { await reload() }
         .task {
             if eligible.isEmpty && applications.isEmpty { await reload() }

@@ -33,25 +33,9 @@ struct KeysView: View {
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button {
-                    Task { await load() }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                }
-                .disabled(isLoading)
-            }
-            ToolbarItem(placement: .navigationBarTrailing) {
-                NavigationLink {
-                    WebRouteView(section: .apiKeys)
-                } label: {
-                    Image(systemName: "safari")
-                }
-            }
-            ToolbarItem(placement: .navigationBarTrailing) {
-                Button {
-                    newName = ""
                     showCreateSheet = true
                 } label: {
-                    Image(systemName: "plus")
+                    Label("新建密钥", systemImage: "plus")
                 }
             }
         }
@@ -71,6 +55,17 @@ struct KeysView: View {
         }
         .sheet(isPresented: $showCreateSheet) {
             createSheet
+        }
+        .onChange(of: showCreateSheet) { presented in
+            guard presented else { return }
+            newName = ""
+            quotaText = ""
+            ipWhitelist = ""
+            useExpiry = false
+            selectedGroupID = nil
+        }
+        .sheet(item: $createdKey) { key in
+            CreatedKeySheet(key: key)
         }
         .alert(item: $alertPayload) { payload in
             Alert(title: Text(payload.title), message: Text(payload.message), dismissButton: .default(Text("好")))
@@ -207,10 +202,37 @@ struct KeysView: View {
             Form {
                 Section {
                     TextField("密钥名称（例如：我的测试端）", text: $newName)
+                    NavigationLink {
+                        GroupPickerView(groups: groups, selected: $selectedGroupID)
+                    } label: {
+                        HStack {
+                            Text("分组")
+                            Spacer()
+                            Text(selectedGroupName)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
                 } header: {
-                    Text("新建 API 密钥")
+                    Text("基本信息")
                 } footer: {
-                    Text("调用与网页「API 密钥 → 创建」完全一致的后端接口 POST /api/v1/keys。")
+                    Text("留空分组则使用账号默认分组。创建后完整密钥只显示一次。")
+                }
+
+                Section {
+                    DisclosureGroup("额度与限制（可选）") {
+                        TextField("额度上限（美元，留空不限）", text: $quotaText)
+                            .keyboardType(.decimalPad)
+                        TextField("IP 白名单（逗号分隔，留空不限）", text: $ipWhitelist)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        Toggle("设置过期时间", isOn: $useExpiry)
+                        if useExpiry {
+                            DatePicker("过期于", selection: $expiryDate, displayedComponents: [.date, .hourAndMinute])
+                        }
+                    }
+                } footer: {
+                    Text("对应网页创建弹窗里的 quota / ip_whitelist / expires_at 字段。")
                 }
             }
             .navigationTitle("新建密钥")
@@ -223,11 +245,18 @@ struct KeysView: View {
                     Button("创建") {
                         Task { await createKey() }
                     }
-                    .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty || isCreating)
                 }
             }
+            .task { await loadGroupsIfNeeded() }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
+    }
+
+    private var selectedGroupName: String {
+        guard let id = selectedGroupID,
+              let group = groups.first(where: { $0.id == id }) else { return "默认分组" }
+        return group.name
     }
 
     // MARK: Actions
@@ -238,6 +267,13 @@ struct KeysView: View {
         let message: String
     }
     @State private var alertPayload: AlertPayload?
+    @State private var groups: [AvailableGroupOption] = []
+    @State private var selectedGroupID: Int64?
+    @State private var quotaText: String = ""
+    @State private var ipWhitelist: String = ""
+    @State private var useExpiry: Bool = false
+    @State private var expiryDate: Date = Date().addingTimeInterval(30 * 24 * 3600)
+    @State private var isCreating: Bool = false
 
     private func copy(_ value: String) {
         UIPasteboard.general.string = value
@@ -265,20 +301,58 @@ struct KeysView: View {
     private func createKey() async {
         let name = newName.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty else { return }
+        isCreating = true
+        defer { isCreating = false }
+
+        var body: [String: Any] = ["name": name]
+        if let groupID = selectedGroupID { body["group_id"] = groupID }
+        if let quota = Double(quotaText.replacingOccurrences(of: ",", with: "")), quota > 0 {
+            body["quota"] = quota
+        }
+        let whitelist = ipWhitelist
+            .split(whereSeparator: { $0 == "," || $0 == " " })
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        if !whitelist.isEmpty { body["ip_whitelist"] = whitelist }
+        if useExpiry {
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = [.withInternetDateTime]
+            body["expires_at"] = formatter.string(from: expiryDate)
+        }
+
         do {
-            let created = try await APIClient.shared.post(APIKeyItem.self,
-                                                          path: "/keys",
-                                                          body: ["name": name])
+            let created = try await APIClient.shared.post(APIKeyItem.self, path: "/keys", body: body)
             showCreateSheet = false
-            createdKey = created
-            alertPayload = AlertPayload(title: "创建成功",
-                                        message: "请立即复制保存，密钥仅完整显示一次：\n\(created.key)")
+            newName = ""
+            quotaText = ""
+            ipWhitelist = ""
+            useExpiry = false
+            selectedGroupID = nil
             Haptics.success()
             await load()
+            createdKey = created
         } catch {
-            showCreateSheet = false
             alertPayload = AlertPayload(title: "创建失败", message: error.localizedDescription)
             Haptics.failure()
+        }
+    }
+
+    @MainActor
+    private func loadGroupsIfNeeded() async {
+        guard groups.isEmpty else { return }
+        do {
+            let payload = try await APIClient.shared.request("GET", "/groups/available")
+            guard let rows = payload as? [[String: Any]] else { return }
+            groups = rows.compactMap { raw in
+                guard let id = ProviderHallParser.int(raw["id"]) else { return nil }
+                let name = ProviderHallParser.str(raw["name"]) ?? ProviderHallParser.str(raw["public_code"]) ?? "分组 #\(id)"
+                return AvailableGroupOption(id: Int64(id),
+                                            name: name,
+                                            platform: ProviderHallParser.str(raw["platform"]) ?? "",
+                                            multiplier: ProviderHallParser.dbl(raw["rate_multiplier"]))
+            }
+        } catch {
+            // 分组列表拉不到就继续用默认分组，不阻塞创建。
         }
     }
 
@@ -310,4 +384,137 @@ private func masked(_ key: String) -> String {
     let head = String(key.prefix(8))
     let tail = String(key.suffix(4))
     return "\(head)••••\(tail)"
+}
+
+// MARK: - 分组选择与创建结果
+
+struct AvailableGroupOption: Identifiable {
+    let id: Int64
+    let name: String
+    let platform: String
+    let multiplier: Double?
+}
+
+private struct GroupPickerView: View {
+    let groups: [AvailableGroupOption]
+    @Binding var selected: Int64?
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var search: String = ""
+
+    private var filtered: [AvailableGroupOption] {
+        let keyword = search.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !keyword.isEmpty else { return groups }
+        return groups.filter {
+            $0.name.lowercased().contains(keyword) || $0.platform.lowercased().contains(keyword)
+        }
+    }
+
+    var body: some View {
+        List {
+            Button {
+                selected = nil
+                dismiss()
+            } label: {
+                HStack {
+                    Text("默认分组")
+                    Spacer()
+                    if selected == nil { Image(systemName: "checkmark") }
+                }
+            }
+            ForEach(filtered) { group in
+                Button {
+                    selected = group.id
+                    dismiss()
+                } label: {
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(group.name).font(.subheadline)
+                            if !group.platform.isEmpty {
+                                Text(group.platform).font(.caption2).foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                        if let multiplier = group.multiplier {
+                            Text("×" + String(format: "%.3g", multiplier))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                        if selected == group.id { Image(systemName: "checkmark") }
+                    }
+                }
+            }
+        }
+        .listStyle(.plain)
+        .searchable(text: $search, prompt: "搜索分组名或平台")
+        .navigationTitle("选择分组")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+private struct CreatedKeySheet: View {
+    let key: APIKeyItem
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var copied: Bool = false
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 16) {
+                Image(systemName: "key.horizontal.fill")
+                    .font(.system(size: 34))
+                    .foregroundStyle(AIHubTheme.iconAmber)
+                    .padding(.top, 24)
+
+                Text(key.name)
+                    .font(.headline)
+
+                Text(key.key)
+                    .font(.footnote.monospaced())
+                    .textSelection(.enabled)
+                    .multilineTextAlignment(.center)
+                    .padding(12)
+                    .frame(maxWidth: .infinity)
+                    .background(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(Color.secondary.opacity(0.12))
+                    )
+                    .padding(.horizontal, 16)
+
+                Text("完整密钥只显示这一次，关掉这个弹层后只能看到掩码。")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 24)
+
+                Button {
+                    UIPasteboard.general.string = key.key
+                    copied = true
+                    Haptics.success()
+                } label: {
+                    Label(copied ? "已复制" : "复制密钥", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .fill(AIHubTheme.accent(for: .light))
+                        )
+                        .foregroundStyle(.white)
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 16)
+
+                Spacer()
+            }
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+            .navigationTitle("密钥已创建")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+        .presentationDetents([.medium])
+    }
 }

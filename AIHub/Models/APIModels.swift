@@ -86,6 +86,8 @@ struct APIKeyItem: Decodable {
     }
 }
 
+extension APIKeyItem: Identifiable {}
+
 struct APIKeyGroup: Decodable {
     let id: Int64
     let name: String
@@ -245,29 +247,66 @@ struct Page<Item: Decodable>: Decodable {
 
 // MARK: - Usage (使用记录 / 额度使用)
 
-/// Mirrors `dto.UsageLog` — only the fields the buyer console renders.
+/// Mirrors `dto.UsageLog` — 网页「使用记录」表格里的每一列都在这里。
 struct UsageLogItem: Decodable, Identifiable {
     let id: Int64
     let model: String
     let inputTokens: Int
     let outputTokens: Int
     let cacheReadTokens: Int?
+    let cacheCreationTokens: Int?
     let totalCost: Double
     let actualCost: Double
     let createdAt: String?
     let durationMs: Int?
+    let firstTokenMs: Int?
     let apiKey: APIKeyRef?
+    let apiKeyID: Int64?
+    let groupID: Int64?
+    let subscriptionID: Int64?
+    let rateMultiplier: Double?
+    let stream: Bool?
+    let requestType: String?
+    let inboundEndpoint: String?
+    let ipAddress: String?
+    let requestID: String?
+    let billingMode: String?
+    let userAgent: String?
+    let mediaType: String?
+    let imageCount: Int?
+    let inputCost: Double?
+    let outputCost: Double?
+    let cacheReadCost: Double?
+    let cacheCreationCost: Double?
 
     enum CodingKeys: String, CodingKey {
-        case id, model
+        case id, model, stream
         case inputTokens = "input_tokens"
         case outputTokens = "output_tokens"
         case cacheReadTokens = "cache_read_tokens"
+        case cacheCreationTokens = "cache_creation_tokens"
         case totalCost = "total_cost"
         case actualCost = "actual_cost"
         case createdAt = "created_at"
         case durationMs = "duration_ms"
+        case firstTokenMs = "first_token_ms"
         case apiKey = "api_key"
+        case apiKeyID = "api_key_id"
+        case groupID = "group_id"
+        case subscriptionID = "subscription_id"
+        case rateMultiplier = "rate_multiplier"
+        case requestType = "request_type"
+        case inboundEndpoint = "inbound_endpoint"
+        case ipAddress = "ip_address"
+        case requestID = "request_id"
+        case billingMode = "billing_mode"
+        case userAgent = "user_agent"
+        case mediaType = "media_type"
+        case imageCount = "image_count"
+        case inputCost = "input_cost"
+        case outputCost = "output_cost"
+        case cacheReadCost = "cache_read_cost"
+        case cacheCreationCost = "cache_creation_cost"
     }
 
     var totalTokens: Int { inputTokens + outputTokens + (cacheReadTokens ?? 0) }
@@ -283,19 +322,92 @@ struct UsageStats: Decodable {
     let totalRequests: Int64
     let totalInputTokens: Int64
     let totalOutputTokens: Int64
+    let totalCacheTokens: Int64?
     let totalTokens: Int64
     let totalCost: Double
     let totalActualCost: Double
     let averageDurationMs: Double
+    let endpoints: [UsageEndpointStat]?
 
     enum CodingKeys: String, CodingKey {
         case totalRequests = "total_requests"
         case totalInputTokens = "total_input_tokens"
         case totalOutputTokens = "total_output_tokens"
+        case totalCacheTokens = "total_cache_tokens"
         case totalTokens = "total_tokens"
         case totalCost = "total_cost"
         case totalActualCost = "total_actual_cost"
         case averageDurationMs = "average_duration_ms"
+        case endpoints
+    }
+}
+
+/// `GET /usage/stats` → `endpoints[]`（网页「端点分布」那一栏）
+struct UsageEndpointStat: Decodable, Identifiable {
+    let endpoint: String
+    let requests: Int64
+    let totalTokens: Int64
+    let cost: Double
+    let actualCost: Double
+
+    var id: String { endpoint }
+
+    enum CodingKeys: String, CodingKey {
+        case endpoint, requests, cost
+        case totalTokens = "total_tokens"
+        case actualCost = "actual_cost"
+    }
+}
+
+/// `GET /usage/dashboard/models` → 排行 tab
+struct UsageRankingResponse: Decodable {
+    let endDate: String?
+    let models: [UsageRankingRow]
+
+    enum CodingKeys: String, CodingKey {
+        case endDate = "end_date"
+        case models
+    }
+}
+
+struct UsageRankingRow: Decodable, Identifiable {
+    let model: String
+    let requests: Int64
+    let inputTokens: Int64
+    let outputTokens: Int64
+    let cacheReadTokens: Int64?
+    let totalTokens: Int64
+    let cost: Double
+    let actualCost: Double
+
+    var id: String { model }
+
+    enum CodingKeys: String, CodingKey {
+        case model, requests, cost
+        case inputTokens = "input_tokens"
+        case outputTokens = "output_tokens"
+        case cacheReadTokens = "cache_read_tokens"
+        case totalTokens = "total_tokens"
+        case actualCost = "actual_cost"
+    }
+}
+
+/// `GET /usage/failovers` → 失败转移 tab（该部署当前为空）
+struct FailoverLogItem: Decodable, Identifiable {
+    let id: Int64
+    let model: String?
+    let apiKey: APIKeyRef?
+    let reason: String?
+    let status: String?
+    let probe: String?
+    let strategy: String?
+    let multiplier: Double?
+    let createdAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, model, reason, status, probe, strategy, multiplier
+        case apiKey = "api_key"
+        case createdAt = "created_at"
     }
 }
 

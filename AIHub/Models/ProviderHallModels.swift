@@ -29,6 +29,50 @@ struct ProviderItem: Identifiable {
     var bestStars: Double? {
         groups.compactMap { $0.stars }.max()
     }
+
+    var isAvailable: Bool { groups.contains { $0.available } }
+
+    var bestSuccessRate: Double? {
+        groups.compactMap { $0.successRate }.max()
+    }
+
+    var bestTps: Double? {
+        groups.compactMap { $0.tps }.max()
+    }
+
+    var bestTtftMs: Int? {
+        groups.compactMap { $0.ttftMs }.min()
+    }
+
+    var modelCount: Int {
+        Set(groups.flatMap { $0.models.map(\.model) }).count
+    }
+
+    var inputPriceRange: (min: Double, max: Double)? {
+        let lows = groups.compactMap { $0.inputPriceRange?.min }
+        let highs = groups.compactMap { $0.inputPriceRange?.max }
+        guard let low = lows.min(), let high = highs.max() else { return nil }
+        return (low, high)
+    }
+
+    var outputPriceRange: (min: Double, max: Double)? {
+        let lows = groups.compactMap { $0.outputPriceRange?.min }
+        let highs = groups.compactMap { $0.outputPriceRange?.max }
+        guard let low = lows.min(), let high = highs.max() else { return nil }
+        return (low, high)
+    }
+
+    var allWarnings: [String] {
+        Array(Set(groups.flatMap { $0.warnings })).sorted()
+    }
+
+    var bestPopularityRank: Int? {
+        groups.compactMap { $0.popularityRank }.min()
+    }
+
+    var supportsImage: Bool {
+        groups.contains { $0.models.contains { $0.isImage } }
+    }
 }
 
 struct ProviderGroupRow: Identifiable {
@@ -43,7 +87,40 @@ struct ProviderGroupRow: Identifiable {
     let successRate: Double?
     let models: [GroupModelRow]
 
+    /// 网页卡片上那一排指标，全部来自 catalogue 里已经有的字段。
+    let sla: Double?
+    let tps: Double?
+    let cacheHitRate: String?
+    let ttftMs: Int?
+    let avgLatencyMs: Int?
+    let rankScores: [String: Double]
+    let warnings: [String]
+    let popularityRank: Int?
+    let popularityTotal: Int?
+
     var displayName: String { code.isEmpty ? "分组 #\(id)" : code }
+
+    var inputPriceRange: (min: Double, max: Double)? {
+        let values = models.compactMap { $0.inputPerMillion }
+        guard let low = values.min(), let high = values.max() else { return nil }
+        return (low, high)
+    }
+
+    var outputPriceRange: (min: Double, max: Double)? {
+        let values = models.compactMap { $0.outputPerMillion }
+        guard let low = values.min(), let high = values.max() else { return nil }
+        return (low, high)
+    }
+}
+
+/// `/groups/available` 里跟分组绑定的展示属性（独占 / 订阅类型 / 图像能力 / 限额）。
+struct ProviderGroupAttributes {
+    let isExclusive: Bool
+    let subscriptionType: String?
+    let allowImage: Bool
+    let imageMultiplier: Double?
+    let dailyLimitUsd: Double?
+    let monthlyLimitUsd: Double?
 }
 
 struct GroupModelRow: Identifiable {
@@ -112,6 +189,20 @@ enum ProviderHallParser {
         let reputation = dict["reputation"] as? [String: Any]
         let success = dict["success_rates"]
 
+        let badges = dict["badges"] as? [String: Any]
+        let popularity = badges?["popularity"] as? [String: Any]
+        let warningRows = badges?["warnings"] as? [[String: Any]] ?? []
+        let warnings = warningRows
+            .filter { (str($0["status"]) ?? "healthy") != "healthy" }
+            .compactMap { str($0["id"]) }
+
+        var scores: [String: Double] = [:]
+        if let rawScores = dict["ranking_scores"] as? [String: Any] {
+            for (key, value) in rawScores {
+                if let parsed = dbl(value) { scores[key] = parsed }
+            }
+        }
+
         return ProviderGroupRow(id: Int64(groupID),
                                 code: code,
                                 providerName: providerName,
@@ -121,7 +212,16 @@ enum ProviderHallParser {
                                 stars: reputation.flatMap { dbl($0["stars"]) },
                                 latencyMs: int(dict["user_latency_ms"]) ?? int(dict["probe_ttft_ms"]),
                                 successRate: successRate(success),
-                                models: models(dict))
+                                models: models(dict),
+                                sla: dbl(dict["sla"]),
+                                tps: dbl(dict["output_tps"]),
+                                cacheHitRate: str(dict["cache_hit_rate"]),
+                                ttftMs: int(dict["probe_ttft_ms"]),
+                                avgLatencyMs: int(dict["user_latency_ms"]),
+                                rankScores: scores,
+                                warnings: warnings,
+                                popularityRank: popularity.flatMap { int($0["rank"]) },
+                                popularityTotal: popularity.flatMap { int($0["groups"]) })
     }
 
     private static func models(_ dict: [String: Any]) -> [GroupModelRow] {

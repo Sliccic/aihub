@@ -176,7 +176,6 @@ struct BatchImageView: View {
         .navigationTitle("批量生图")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            SafariToolbar(section: .batchImage)
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button {
                     showComposer = true

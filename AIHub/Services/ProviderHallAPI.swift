@@ -1,4 +1,4 @@
-import Foundation
+﻿import Foundation
 
 // MARK: - 供应商大厅 v2/v3 数据
 
@@ -45,14 +45,38 @@ struct HallCommentControl {
 enum ProviderHallAPI {
     private static var base: String { APIClient.apiV2Prefix }
 
-    /// 目录（628 个分组行，已按供应商聚合）。
+    /// 目录（628 个分组行，已按供应商聚合）+ `/groups/available` 里的
+    /// 独占/订阅/图像能力/限额属性，网页卡片上那几枚标签都靠它。
     static func catalogue() async throws -> [ProviderItem] {
-        let payload = try await APIClient.shared.request(
+        try await catalogueWithAttributes().items
+    }
+
+    static func catalogueWithAttributes() async throws -> (items: [ProviderItem],
+                                                          attributes: [Int64: ProviderGroupAttributes]) {
+        async let catalogueTask = APIClient.shared.request(
             "GET", "/public/providers",
             query: [URLQueryItem(name: "view", value: "catalogue"),
                     URLQueryItem(name: "include_media", value: "false")],
             base: base)
-        return ProviderHallParser.providerItems(payload)
+        async let groupsTask: Any? = try? await APIClient.shared.request("GET", "/groups/available")
+
+        let payload = try await catalogueTask
+        let items = ProviderHallParser.providerItems(payload)
+
+        var attributes: [Int64: ProviderGroupAttributes] = [:]
+        if let rows = await groupsTask as? [[String: Any]] {
+            for raw in rows {
+                guard let id = ProviderHallParser.int(raw["id"]) else { continue }
+                attributes[Int64(id)] = ProviderGroupAttributes(
+                    isExclusive: ProviderHallParser.bool(raw["is_exclusive"]) ?? false,
+                    subscriptionType: ProviderHallParser.str(raw["subscription_type"]),
+                    allowImage: ProviderHallParser.bool(raw["allow_image_generation"]) ?? false,
+                    imageMultiplier: ProviderHallParser.dbl(raw["image_rate_multiplier"]),
+                    dailyLimitUsd: ProviderHallParser.dbl(raw["daily_limit_usd"]),
+                    monthlyLimitUsd: ProviderHallParser.dbl(raw["monthly_limit_usd"]))
+            }
+        }
+        return (items, attributes)
     }
 
     /// 倍率历史：`{points:[{at, rate, pricing_mode, …}]}`。

@@ -1,4 +1,4 @@
-import SwiftUI
+﻿import SwiftUI
 
 /// 渠道状态 — native rendering of `/monitor` (`GET /channel-monitors`).
 struct ChannelStatusView: View {
@@ -33,7 +33,6 @@ struct ChannelStatusView: View {
         }
         .navigationTitle("渠道状态")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { SafariToolbar(section: .channelStatus) }
         .refreshable { await reload() }
         .task {
             if items.isEmpty { await reload() }

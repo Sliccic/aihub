@@ -1,4 +1,4 @@
-import SwiftUI
+﻿import SwiftUI
 import UIKit
 
 /// 邀请返利 — native rendering of `/affiliate` (`GET /user/aff`,
@@ -42,7 +42,6 @@ struct AffiliateView: View {
         }
         .navigationTitle("邀请返利")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { SafariToolbar(section: .affiliate) }
         .refreshable { await reload() }
         .task {
             if detail == nil { await reload() }

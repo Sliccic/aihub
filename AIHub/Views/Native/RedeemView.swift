@@ -37,15 +37,6 @@ struct RedeemView: View {
         .navigationTitle("兑换额度")
         .navigationBarTitleDisplayMode(.inline)
         .toolbarBackground(.hidden, for: .navigationBar)
-        .toolbar {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                NavigationLink {
-                    WebRouteView(section: .redeem)
-                } label: {
-                    Image(systemName: "safari")
-                }
-            }
-        }
         .refreshable { await loadHistory() }
         .task {
             if session.isSignedIn {
