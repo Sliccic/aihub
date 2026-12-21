@@ -1,4 +1,4 @@
-# AIHub iOS 3.0 · 真·客户端（路由级精确绑定）
+﻿# AIHub iOS 3.0 · 真·客户端（路由级精确绑定）
 
 > v2.x 的问题：网页套壳 + 用「中文文案匹配 + 点击 DOM」跳转。文案一变、菜单收起、simple mode 生效，按钮就点空或跳到错页。
 >
@@ -180,3 +180,13 @@ AIHub/
 - **支付流程**（Stripe / Airwallex / 二维码）不重写，走原网页路由 —— 这类流程涉及 3DS、回调域名与站点风控，重写只会更脆弱。
 - **会话绑定**：如果站点开启了 IP+UA 会话绑定，运营商切换 IP 后仍可能被踢下线（网页版同样如此），App 只能引导重新登录。
 - **接口契约**：原生页依赖的 8 个接口字段已对照后端源码（`sub2api` 的 `dto` 定义）确认；站点若改动字段，原生页会显示错误卡片并保留网页版入口兜底。
+## 登录持久化（为什么以前会掉、现在怎么续）
+
+| 掉线原因 | 旧行为 | 现在 |
+|---|---|---|
+| `auth_token` 24 小时到期 | 等下一次请求 401 才换票，换失败直接清票 | 前台每分钟检查，剩余 < 10 分钟就 refresh（实测 `POST /auth/refresh` 返回新 `access_token` + `refresh_token`，`expires_in` 86400） |
+| 会话绑 IP + UA，换网后 refresh 被拒 | 直接登出 | 网页登录时挂钩 `fetch`/`XHR` 抓 `/auth/login` 的账号密码，存 Keychain；refresh 失败时 `POST /auth/login` 静默重登 |
+| WebView 的 localStorage 被系统回收 | 空快照被当成登出，连 Keychain 一起清掉 | 空快照一律忽略；页面 `documentStart` 前把 Keychain token 写回 localStorage；被踢到 `/login` 时补种后回到原路由 |
+| token 换新后网页还在用旧票 | 无处理 | 换票成功发通知，`ConsoleWebManager` 把 localStorage 同步成同一份 |
+
+开关在「个人资料 → 登录状态」，默认开启；关闭会立刻删除已保存的密码，`退出登录` 与 `清除缓存` 都会清掉凭据。
