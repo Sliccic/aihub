@@ -22,15 +22,12 @@ enum KeysService {
         return try APIClient.decode(APIKeyItem.self, from: payload)
     }
 
-    /// 带故障转移字段时站点走 PATCH，其余走 PUT；这里两种都试一遍，语义一致。
+    /// 带故障转移字段时站点走 PATCH（部分更新），其余走 PUT。
     static func update(id: Int64, _ body: [String: Any]) async throws -> APIKeyItem {
-        do {
-            let payload = try await client.request("PUT", "/keys/\(id)", body: body)
-            return try APIClient.decode(APIKeyItem.self, from: payload)
-        } catch {
-            let payload = try await client.request("PATCH", "/keys/\(id)", body: body)
-            return try APIClient.decode(APIKeyItem.self, from: payload)
-        }
+        let needsPatch = body.keys.contains { $0.hasPrefix("failover_") }
+        let method = needsPatch ? "PATCH" : "PUT"
+        let payload = try await client.request(method, "/keys/\(id)", body: body)
+        return try APIClient.decode(APIKeyItem.self, from: payload)
     }
 
     static func delete(id: Int64) async throws {
