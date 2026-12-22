@@ -168,7 +168,7 @@ struct UsageView: View {
         .sheet(isPresented: $showModelSearch) {
             modelSearchSheet
         }
-        .sheet(item: Binding(get: { shareURL.map { ShareFile(url: \) } },
+        .sheet(item: Binding(get: { shareURL.map { ShareFile(url: $0) } },
                              set: { if $0 == nil { shareURL = nil } })) { file in
             ShareSheet(items: [file.url])
         }
