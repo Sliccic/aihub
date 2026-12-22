@@ -12,10 +12,12 @@ struct ProviderMonitorCard: View {
     let favorite: Bool
     let series: GroupSeries?
     let testable: Bool
+    let preview: ProviderImage?
 
     let onSelect: () -> Void
     let onUseGroup: () -> Void
     let onTest: () -> Void
+    let onOpenGallery: () -> Void
     let onToggleFavorite: () -> Void
     let onToggleBlock: () -> Void
 
@@ -36,7 +38,7 @@ struct ProviderMonitorCard: View {
                 ringRow
                 chart
                 modelChips
-                if group.gridCellCount > 0 { gridRow }
+                if group.gridCellCount > 0 || preview != nil { mediaRow }
                 actionRow
             }
         }
@@ -273,27 +275,54 @@ struct ProviderMonitorCard: View {
         }
     }
 
-    // MARK: 6×6 网格
+    // MARK: 检测图（缩略图 + 6×6 网格 + 张数）
 
-    private var gridRow: some View {
-        HStack(spacing: 8) {
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(7), spacing: 1.5), count: 12), spacing: 1.5) {
-                ForEach(Array(gridChars.enumerated()), id: \.offset) { _, cell in
-                    RoundedRectangle(cornerRadius: 1)
-                        .fill(gridColor(cell))
-                        .frame(width: 7, height: 7)
+    private var mediaRow: some View {
+        Button(action: onOpenGallery) {
+            HStack(spacing: 9) {
+                AuthImage(path: preview?.previewPath, cornerRadius: 7)
+                    .frame(width: 46, height: 46)
+                    .overlay(alignment: .topLeading) {
+                        if let preview {
+                            Circle()
+                                .fill(preview.passed ? AIHubTheme.iconEmerald : AIHubTheme.iconRose)
+                                .frame(width: 7, height: 7)
+                                .padding(4)
+                        }
+                    }
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                            .font(.system(size: 7, weight: .bold))
+                            .padding(3)
+                            .background(Circle().fill(.ultraThinMaterial))
+                            .padding(3)
+                    }
+
+                if group.gridCellCount > 0 {
+                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(7), spacing: 1.5), count: 12), spacing: 1.5) {
+                        ForEach(Array(gridChars.enumerated()), id: \.offset) { _, cell in
+                            RoundedRectangle(cornerRadius: 1)
+                                .fill(gridColor(cell))
+                                .frame(width: 7, height: 7)
+                        }
+                    }
+                    .frame(width: 100, alignment: .leading)
                 }
-            }
-            .frame(width: 100, alignment: .leading)
-            VStack(alignment: .leading, spacing: 1) {
-                Text("网格通过率")
-                    .font(.system(size: 8))
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("检测图 \(group.gridCellCount) 张")
+                        .font(.system(size: 9, weight: .medium))
+                    Text("网格通过率 " + (group.gridPassedRatio.map { String(format: "%.0f%%", $0 * 100) } ?? "—"))
+                        .font(.system(size: 8))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .semibold))
                     .foregroundStyle(.secondary)
-                Text(group.gridPassedRatio.map { String(format: "%.0f%%", $0 * 100) } ?? "—")
-                    .font(.system(size: 10, weight: .semibold))
             }
-            Spacer(minLength: 0)
         }
+        .buttonStyle(.plain)
     }
 
     private var gridChars: [Character] { Array(group.combinedGrid ?? "") }

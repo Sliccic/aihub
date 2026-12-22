@@ -29,6 +29,7 @@ struct ProviderHallView: View {
     @State private var blocked: Set<Int64> = []
     @State private var testable: Set<Int64> = []
     @State private var series: [Int64: GroupSeries] = [:]
+    @State private var media: [Int64: ProviderImage] = [:]
     @State private var range: String = "1h"
     @State private var isLoading = false
     @State private var errorMessage: String?
@@ -50,6 +51,7 @@ struct ProviderHallView: View {
     @State private var testTarget: ProviderGroupRow?
     @State private var detailTarget: ProviderGroupRow?
     @State private var showBlacklist = false
+    @State private var galleryTarget: ProviderGroupRow?
     @State private var toast: String?
 
     var body: some View {
@@ -71,9 +73,11 @@ struct ProviderHallView: View {
                             favorite: favorites.contains(group.id),
                             series: series[group.id],
                             testable: testable.contains(group.id),
+                            preview: media[group.id],
                             onSelect: { detailTarget = group },
                             onUseGroup: { useGroupTarget = group },
                             onTest: { testTarget = group },
+                            onOpenGallery: { galleryTarget = group },
                             onToggleFavorite: { toggleFavorite(group) },
                             onToggleBlock: { toggleBlock(group) }
                         )
@@ -107,6 +111,9 @@ struct ProviderHallView: View {
         }
         .sheet(item: $detailTarget) { group in
             ProviderGroupDetailView(group: group)
+        }
+        .sheet(item: $galleryTarget) { group in
+            GroupGallerySheet(group: group)
         }
         .sheet(isPresented: $showBlacklist) {
             BlacklistSheet { await reload() }
@@ -347,6 +354,16 @@ struct ProviderHallView: View {
         Task { await loadSeries(for: [groupID]) }
     }
 
+    private func loadMedia(for ids: [Int64]) async {
+        guard !ids.isEmpty else { return }
+        do {
+            let fetched = try await ProviderHallImages.latestMedia(groupIDs: ids)
+            media.merge(fetched) { $1 }
+        } catch {
+            // 缩略图失败只是少一张图，不影响卡片其它数据。
+        }
+    }
+
     private func loadSeries(for ids: [Int64]) async {
         let pending = ids.filter { series[$0] == nil }
         guard !pending.isEmpty else { return }
@@ -375,8 +392,11 @@ struct ProviderHallView: View {
             testable = (try? await ProviderGroupTests.availableGroupIDs()) ?? []
             favorites = ProviderFavorites.favorites()
             series.removeAll()
+            media.removeAll()
             loadedAt = Date()
-            await loadSeries(for: Array(displayed.prefix(30).map(\.id)))
+            let visible = Array(displayed.prefix(30).map(\.id))
+            await loadSeries(for: visible)
+            await loadMedia(for: visible)
         } catch {
             errorMessage = error.localizedDescription
         }

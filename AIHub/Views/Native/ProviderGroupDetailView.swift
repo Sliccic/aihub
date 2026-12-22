@@ -554,16 +554,8 @@ struct ProviderGroupDetailView: View {
                             Button {
                                 previewImage = image
                             } label: {
-                                AsyncImage(url: image.previewURL ?? image.fullURL) { phase in
-                                    switch phase {
-                                    case .success(let img):
-                                        img.resizable().scaledToFill()
-                                    case .failure:
-                                        Color.secondary.opacity(0.15)
-                                    default:
-                                        ProgressView()
-                                    }
-                                }
+                                AuthImage(path: image.previewURL?.absoluteString ?? image.fullURL?.absoluteString,
+                                          cornerRadius: 10)
                                 .frame(width: 108, height: 108)
                                 .clipped()
                                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -1058,18 +1050,8 @@ private struct ImagePreviewSheet: View {
     var body: some View {
         ZStack(alignment: .topTrailing) {
             Color.black.ignoresSafeArea()
-            AsyncImage(url: image.fullURL ?? image.previewURL) { phase in
-                switch phase {
-                case .success(let img):
-                    img.resizable().scaledToFit()
-                case .failure:
-                    Text("图片加载失败")
-                        .font(.footnote)
-                        .foregroundStyle(.white.opacity(0.7))
-                default:
-                    ProgressView().tint(.white)
-                }
-            }
+            AuthImage(path: image.fullURL?.absoluteString ?? image.previewURL?.absoluteString,
+                      cornerRadius: 0, contentMode: .fit)
             .ignoresSafeArea()
             Button {
                 dismiss()
