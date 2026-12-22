@@ -285,7 +285,7 @@ struct UsageLogItem: Decodable, Identifiable {
     let group: UsageGroupRef?
     let billingType: Int?
     let nativeCompactionV2: Bool?
-    let openaiWSMode: String?
+    let openaiWSMode: Bool?
     let longContextBillingApplied: Bool?
     let cacheTTLOverridden: Bool?
     let cacheCreation5mTokens: Int?

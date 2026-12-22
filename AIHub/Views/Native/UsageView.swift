@@ -447,7 +447,7 @@ struct UsageView: View {
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
                     if item.stream == true { tag("流式", AIHubTheme.iconSky) }
-                    if item.requestType == "ws_v2" || item.openaiWSMode != nil { tag("WS", AIHubTheme.iconIndigo) }
+                    if item.requestType == "ws_v2" || item.openaiWSMode == true { tag("WS", AIHubTheme.iconIndigo) }
                     if item.nativeCompactionV2 == true { tag("压缩", AIHubTheme.iconPurple) }
                     Spacer(minLength: 4)
                     Text(Money.usd(item.actualCost))
