@@ -379,8 +379,7 @@ struct ProviderHallView: View {
     }
 
     private var sortHeads: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 5) {
+        HStack(spacing: 5) {
                 ForEach(HallSortKey.allCases) { key in
                     Button {
                         toggleSort(key)
@@ -401,9 +400,7 @@ struct ProviderHallView: View {
                     }
                     .buttonStyle(.plain)
                 }
-            }
         }
-        .frame(maxWidth: 210)
     }
 
     private func toggleSort(_ key: HallSortKey) {
