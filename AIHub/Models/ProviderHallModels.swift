@@ -55,18 +55,6 @@ struct ProviderItem: Identifiable {
         return (low, high)
     }
 
-    /// 6×6 检测网格的绿点占比（网页的「网格通过率」）。
-    var gridPassedRatio: Double? {
-        guard let grid = combinedGrid, !grid.isEmpty else { return nil }
-        let cells = Array(grid)
-        let filled = cells.filter { "ygr".contains($0) }.count
-        guard filled > 0 else { return nil }
-        let green = cells.filter { $0 == "y" || $0 == "g" }.count
-        return Double(green) / Double(filled)
-    }
-
-    var gridCellCount: Int { combinedGrid?.count ?? 0 }
-
     var outputPriceRange: (min: Double, max: Double)? {
         let lows = groups.compactMap { $0.outputPriceRange?.min }
         let highs = groups.compactMap { $0.outputPriceRange?.max }
@@ -139,6 +127,18 @@ struct ProviderGroupRow: Identifiable {
         guard let low = values.min(), let high = values.max() else { return nil }
         return (low, high)
     }
+
+    /// 6×6 检测网格的绿点占比（网页的「网格通过率」）。
+    var gridPassedRatio: Double? {
+        guard let grid = combinedGrid, !grid.isEmpty else { return nil }
+        let cells = Array(grid)
+        let filled = cells.filter { "ygr".contains($0) }.count
+        guard filled > 0 else { return nil }
+        let green = cells.filter { $0 == "y" || $0 == "g" }.count
+        return Double(green) / Double(filled)
+    }
+
+    var gridCellCount: Int { combinedGrid?.count ?? 0 }
 }
 
 /// `/groups/available` 里跟分组绑定的展示属性（独占 / 订阅类型 / 图像能力 / 限额）。
