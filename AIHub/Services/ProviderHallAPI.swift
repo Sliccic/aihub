@@ -44,6 +44,8 @@ struct HallCommentControl {
 
 enum ProviderHallAPI {
     private static var base: String { APIClient.apiV2Prefix }
+    /// 给同模块的扩展（批量时序）用的同一个 base。
+    static var apiV2: String { APIClient.apiV2Prefix }
 
     /// 目录（628 个分组行，已按供应商聚合）+ `/groups/available` 里的
     /// 独占/订阅/图像能力/限额属性，网页卡片上那几枚标签都靠它。
@@ -131,46 +133,9 @@ enum ProviderHallAPI {
             return GroupSeries(range: range, samples: [], probes: [], latestProbeAt: nil,
                                latestProbeStatus: nil, probeModel: nil, generatedAt: nil)
         }
-
-        let samples: [LatencyPoint] = (first["user_latency"] as? [[String: Any]] ?? []).compactMap { point in
-            guard ProviderHallParser.bool(point["has_data"]) == true,
-                  let raw = ProviderHallParser.str(point["at"]),
-                  let date = DateParser.parse(raw) else { return nil }
-            let ms = ProviderHallParser.dbl(point["latency_ms"])
-                ?? ProviderHallParser.dbl(point["trimmed_avg_ttft_ms"])
-                ?? ProviderHallParser.dbl(point["avg_ttft_ms"])
-            guard let value = ms, value > 0 else { return nil }
-            return LatencyPoint(at: date, ms: value)
-        }
-
-        let probes: [LatencyPoint] = (first["probe_e2e_buckets"] as? [[String: Any]] ?? []).compactMap { bucket in
-            guard ProviderHallParser.bool(bucket["has_observation"]) != false,
-                  let raw = ProviderHallParser.str(bucket["bucket_start"]),
-                  let date = DateParser.parse(raw),
-                  let ms = ProviderHallParser.dbl(bucket["e2e_ttft_ms"]), ms > 0 else { return nil }
-            // bucket 是 14 分多钟的区间，画在区间中点上更贴近网页的观感。
-            return LatencyPoint(at: date.addingTimeInterval(420), ms: ms)
-        }
-
-        let hallMetrics = first["hall_metrics"] as? [String: Any]
-        let probeMeta = hallMetrics?["probe"] as? [String: Any]
-
-        let lastProbe: (String?, String?) = {
-            guard let buckets = first["probe_e2e_buckets"] as? [[String: Any]] else { return (nil, nil) }
-            let observed = buckets.filter { ProviderHallParser.bool($0["has_observation"]) == true }
-            let last = observed.max { lhs, rhs in
-                (ProviderHallParser.str(lhs["probed_at"]) ?? "") < (ProviderHallParser.str(rhs["probed_at"]) ?? "")
-            }
-            return (ProviderHallParser.str(last?["probed_at"]), ProviderHallParser.str(last?["status"]))
-        }()
-
-        return GroupSeries(range: ProviderHallParser.str(data["range"]) ?? range,
-                           samples: samples.sorted { $0.at < $1.at },
-                           probes: probes.sorted { $0.at < $1.at },
-                           latestProbeAt: lastProbe.0,
-                           latestProbeStatus: lastProbe.1,
-                           probeModel: ProviderHallParser.str(probeMeta?["model"]),
-                           generatedAt: ProviderHallParser.str(data["generated_at"]))
+        return ProviderHallParser.series(from: first,
+                                         range: ProviderHallParser.str(data["range"]) ?? range,
+                                         generatedAt: ProviderHallParser.str(data["generated_at"]))
     }
 
     /// 只要样本线的旧入口。

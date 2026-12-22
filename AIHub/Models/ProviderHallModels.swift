@@ -55,6 +55,18 @@ struct ProviderItem: Identifiable {
         return (low, high)
     }
 
+    /// 6×6 检测网格的绿点占比（网页的「网格通过率」）。
+    var gridPassedRatio: Double? {
+        guard let grid = combinedGrid, !grid.isEmpty else { return nil }
+        let cells = Array(grid)
+        let filled = cells.filter { "ygr".contains($0) }.count
+        guard filled > 0 else { return nil }
+        let green = cells.filter { $0 == "y" || $0 == "g" }.count
+        return Double(green) / Double(filled)
+    }
+
+    var gridCellCount: Int { combinedGrid?.count ?? 0 }
+
     var outputPriceRange: (min: Double, max: Double)? {
         let lows = groups.compactMap { $0.outputPriceRange?.min }
         let highs = groups.compactMap { $0.outputPriceRange?.max }
@@ -111,6 +123,8 @@ struct ProviderGroupRow: Identifiable {
     let probeState: String?
     let lastProbedAt: String?
     let longContextEnabled: Bool
+    let probeModel: String?
+    let fallbackEnabled: Bool
 
     var displayName: String { code.isEmpty ? "分组 #\(id)" : code }
 
@@ -247,7 +261,15 @@ enum ProviderHallParser {
                                 effectiveMultiplierReady: bool(dict["effective_multiplier_ready"]) ?? false,
                                 probeState: str(dict["probe_state"]),
                                 lastProbedAt: str(dict["last_probed_at"]),
-                                longContextEnabled: bool(dict["long_context_pricing_enabled"]) ?? false)
+                                longContextEnabled: bool(dict["long_context_pricing_enabled"]) ?? false,
+                                probeModel: hallProbeModel(dict),
+                                fallbackEnabled: bool((dict["hall_metrics"] as? [String: Any])?["automatic_failover_enabled"]) ?? false)
+    }
+
+    private static func hallProbeModel(_ dict: [String: Any]) -> String? {
+        guard let metrics = dict["hall_metrics"] as? [String: Any],
+              let probe = metrics["probe"] as? [String: Any] else { return nil }
+        return str(probe["model"])
     }
 
     /// `reputation.rating_bands[{votes, share}]` 的票数合计就是评价条数。
@@ -336,6 +358,43 @@ enum ProviderHallParser {
 
     private static func normalizeRate(_ value: Double) -> Double {
         value > 1 ? value / 100 : value
+    }
+
+    /// 一个 series item → GroupSeries（样本实线 + 探测虚线）。
+    static func series(from item: [String: Any], range: String, generatedAt: String?) -> GroupSeries {
+        let samples: [LatencyPoint] = (item["user_latency"] as? [[String: Any]] ?? []).compactMap { point in
+            guard bool(point["has_data"]) == true,
+                  let raw = str(point["at"]),
+                  let date = DateParser.parse(raw) else { return nil }
+            let ms = dbl(point["latency_ms"])
+                ?? dbl(point["trimmed_avg_ttft_ms"])
+                ?? dbl(point["avg_ttft_ms"])
+            guard let value = ms, value > 0 else { return nil }
+            return LatencyPoint(at: date, ms: value)
+        }
+
+        let probes: [LatencyPoint] = (item["probe_e2e_buckets"] as? [[String: Any]] ?? []).compactMap { bucket in
+            guard bool(bucket["has_observation"]) != false,
+                  let raw = str(bucket["bucket_start"]),
+                  let date = DateParser.parse(raw),
+                  let ms = dbl(bucket["e2e_ttft_ms"]), ms > 0 else { return nil }
+            return LatencyPoint(at: date.addingTimeInterval(420), ms: ms)
+        }
+
+        let metrics = item["hall_metrics"] as? [String: Any]
+        let probeMeta = metrics?["probe"] as? [String: Any]
+
+        let last = (item["probe_e2e_buckets"] as? [[String: Any]] ?? [])
+            .filter { bool($0["has_observation"]) == true }
+            .max { (str($0["probed_at"]) ?? "") < (str($1["probed_at"]) ?? "") }
+
+        return GroupSeries(range: range,
+                           samples: samples.sorted { $0.at < $1.at },
+                           probes: probes.sorted { $0.at < $1.at },
+                           latestProbeAt: str(last?["probed_at"]),
+                           latestProbeStatus: str(last?["status"]),
+                           probeModel: str(probeMeta?["model"]),
+                           generatedAt: generatedAt)
     }
 
     // MARK: 值提取
