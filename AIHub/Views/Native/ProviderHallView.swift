@@ -10,17 +10,45 @@ import SwiftUI
 struct ProviderHallView: View {
     @Environment(\.colorScheme) private var colorScheme
 
-    enum SortMode: String, CaseIterable, Identifiable {
-        case overall = "综合"
-        case multiplier = "倍率低→高"
-        case stars = "评分高→低"
-        case success = "成功率高→低"
-        case speed = "TPS 高→低"
-        case ttft = "首字快→慢"
-        case popularity = "人气高→低"
+    /// 与网页 monitor 面板上的排序头一一对应：默认 / 倍率 / 真实价格 / 用户平均 /
+    /// 缓存命中 / 成功率 / TPS / 热度 / 评分。点同一个头在「最优↔最差」间切换。
+    enum HallSortKey: String, CaseIterable, Identifiable {
+        case defaultScore
+        case priceMultiplier
+        case effectivePrice
+        case userAverage
+        case cacheHitRate
+        case successRate
+        case tps
+        case popularity
+        case reviewScore
 
         var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .defaultScore: return "默认"
+            case .priceMultiplier: return "倍率"
+            case .effectivePrice: return "真实价格"
+            case .userAverage: return "用户平均"
+            case .cacheHitRate: return "缓存命中"
+            case .successRate: return "成功率"
+            case .tps: return "TPS"
+            case .popularity: return "热度"
+            case .reviewScore: return "评分"
+            }
+        }
+
+        /// 数值小的更优（价格/倍率/延迟）。
+        var lowerIsBetter: Bool {
+            switch self {
+            case .priceMultiplier, .effectivePrice, .userAverage: return true
+            default: return false
+            }
+        }
     }
+
+    enum SortDirection { case best, worst }
 
     private static let ranges = ["5m", "1h", "6h", "24h", "7d"]
 
@@ -38,7 +66,8 @@ struct ProviderHallView: View {
 
     @State private var search = ""
     @State private var platform = ""
-    @State private var sort: SortMode = .overall
+    @State private var sortKey: HallSortKey = .defaultScore
+    @State private var sortDirection: SortDirection = .best
     @State private var minStars: Double = 0
     @State private var onlyDetected = false
     @State private var hideLongContext = false
@@ -158,13 +187,7 @@ struct ProviderHallView: View {
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 7) {
-                    Menu {
-                        Picker("排序", selection: $sort) {
-                            ForEach(SortMode.allCases) { Text($0.rawValue).tag($0) }
-                        }
-                    } label: {
-                        filterChip("排序：" + sort.rawValue, active: sort != .overall)
-                    }
+                    sortHeads
 
                     Menu {
                         Picker("最低星级", selection: $minStars) {
@@ -292,31 +315,103 @@ struct ProviderHallView: View {
         }
 
         return result.sorted { lhs, rhs in
-            switch sort {
-            case .overall:
-                let a = lhs.rankScores["overall"] ?? lhs.rankScores["hall_rank"] ?? Double(Int.max)
-                let b = rhs.rankScores["overall"] ?? rhs.rankScores["hall_rank"] ?? Double(Int.max)
-                if a == b { return (lhs.multiplier ?? .infinity) < (rhs.multiplier ?? .infinity) }
-                return a < b
-            case .multiplier:
-                if (lhs.multiplier ?? .infinity) == (rhs.multiplier ?? .infinity) { return lhs.id < rhs.id }
-                return (lhs.multiplier ?? .infinity) < (rhs.multiplier ?? .infinity)
-            case .stars:
-                let a = lhs.stars ?? 0, b = rhs.stars ?? 0
-                return a == b ? lhs.id < rhs.id : a > b
-            case .success:
-                let a = lhs.successRate ?? 0, b = rhs.successRate ?? 0
-                return a == b ? lhs.id < rhs.id : a > b
-            case .speed:
-                let a = lhs.tps ?? 0, b = rhs.tps ?? 0
-                return a == b ? lhs.id < rhs.id : a > b
-            case .ttft:
-                let a = lhs.ttftMs ?? Int.max, b = rhs.ttftMs ?? Int.max
-                return a == b ? lhs.id < rhs.id : a < b
-            case .popularity:
-                let a = lhs.popularityRank ?? Int.max, b = rhs.popularityRank ?? Int.max
-                return a == b ? lhs.id < rhs.id : a < b
+            if sortKey == .defaultScore, lhs.available != rhs.available {
+                return lhs.available
             }
+            let a = sortValue(lhs, sortKey)
+            let b = sortValue(rhs, sortKey)
+            switch (a, b) {
+            case (nil, nil):
+                return lhs.id < rhs.id
+            case (nil, _):
+                return false
+            case (_, nil):
+                return true
+            default:
+                guard let a, let b else { return lhs.id < rhs.id }
+                if a == b { return lhs.id < rhs.id }
+                let ascending = sortAscending
+                return ascending ? a < b : a > b
+            }
+        }
+    }
+
+    /// 「最优」方向下：越小越优的字段升序，其余降序；「最差」方向整体反过来。
+    private var sortAscending: Bool {
+        switch sortDirection {
+        case .best: return sortKey.lowerIsBetter
+        case .worst: return !sortKey.lowerIsBetter
+        }
+    }
+
+    private var sortArrow: String { sortAscending ? "↑" : "↓" }
+
+    private func sortValue(_ group: ProviderGroupRow, _ key: HallSortKey) -> Double? {
+        switch key {
+        case .defaultScore:
+            return group.rankScores["overall"] ?? group.rankScores["hall_rank"]
+        case .priceMultiplier:
+            return group.multiplier
+        case .effectivePrice:
+            return group.effectiveMultiplier ?? group.multiplier
+        case .userAverage:
+            return Double(group.avgLatencyMs ?? group.ttftMs ?? 0) == 0
+                ? nil : Double(group.avgLatencyMs ?? group.ttftMs ?? 0)
+        case .cacheHitRate:
+            return ProviderHallView.percentValue(group.cacheHitRate)
+        case .successRate:
+            guard let rate = group.successRate else { return nil }
+            return rate > 1 ? rate / 100 : rate
+        case .tps:
+            return group.tps
+        case .popularity:
+            return group.popularityRank.map { -Double($0) }
+        case .reviewScore:
+            return group.stars
+        }
+    }
+
+    static func percentValue(_ raw: String?) -> Double? {
+        guard let raw = raw?.trimmingCharacters(in: .whitespaces), !raw.isEmpty, raw != "-" else { return nil }
+        let cleaned = raw.replacingOccurrences(of: "%", with: "")
+        guard let value = Double(cleaned) else { return nil }
+        return raw.contains("%") ? value / 100 : (value > 1 ? value / 100 : value)
+    }
+
+    private var sortHeads: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 5) {
+                ForEach(HallSortKey.allCases) { key in
+                    Button {
+                        toggleSort(key)
+                    } label: {
+                        HStack(spacing: 2) {
+                            Text(key.title)
+                            if sortKey == key {
+                                Text(sortArrow).font(.system(size: 8, weight: .bold))
+                            }
+                        }
+                        .font(.system(size: 10, weight: sortKey == key ? .bold : .medium))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 5)
+                        .background(Capsule().fill(sortKey == key
+                                                   ? AIHubTheme.accent(for: colorScheme).opacity(0.16)
+                                                   : Color.secondary.opacity(0.08)))
+                        .foregroundStyle(sortKey == key ? AIHubTheme.accent(for: colorScheme) : .secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .frame(maxWidth: 210)
+    }
+
+    private func toggleSort(_ key: HallSortKey) {
+        if sortKey == key {
+            sortDirection = sortDirection == .best ? .worst : .best
+        } else {
+            sortKey = key
+            sortDirection = .best
         }
     }
 
