@@ -315,8 +315,9 @@ struct ProviderHallView: View {
         }
 
         return result.sorted { lhs, rhs in
-            if sortKey == .defaultScore, lhs.available != rhs.available {
-                return lhs.available
+            if sortKey == .defaultScore {
+                if lhs.fallbackEnabled != rhs.fallbackEnabled { return lhs.fallbackEnabled }
+                if lhs.available != rhs.available { return lhs.available }
             }
             let a = sortValue(lhs, sortKey)
             let b = sortValue(rhs, sortKey)
