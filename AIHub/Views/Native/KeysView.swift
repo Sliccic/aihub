@@ -1,520 +1,737 @@
 import SwiftUI
 import UIKit
 
-/// 原生 API 密钥管理 — same endpoints as the website's 密钥 page
-/// (`/keys` list / create / delete / status toggle).
+/// API 密钥 — 与网页「API 密钥」页同源同功能：
+/// 列表（搜索 / 分组 / 状态 / 列设置 / 多选）、单条编辑（额度、速率限制、IP 名单、
+/// 模型限制、有效期、故障转移）、换组、启停、重置额度、重置速率用量、批量编辑、删除、
+/// 以及「使用密钥」里的端点与客户端配置。
 struct KeysView: View {
     @EnvironmentObject private var session: SessionStore
     @Environment(\.colorScheme) private var colorScheme
 
+    enum KeyColumn: String, CaseIterable, Identifiable {
+        case group, concurrency, usage, quota, lastUsed, ip, models, created, expires
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .group: return "分组"
+            case .concurrency: return "当前并发"
+            case .usage: return "用量"
+            case .quota: return "额度"
+            case .lastUsed: return "上次使用"
+            case .ip: return "最近 IP"
+            case .models: return "模型限制"
+            case .created: return "创建时间"
+            case .expires: return "过期时间"
+            }
+        }
+    }
+
     @State private var keys: [APIKeyItem] = []
+    @State private var groups: [KeyGroupOption] = []
+    @State private var page = 1
+    @State private var pages = 0
+    @State private var total: Int64 = 0
+    @State private var isLoading = false
+    @State private var isLoadingMore = false
     @State private var errorMessage: String?
-    @State private var isLoading: Bool = false
-    @State private var showLoginCover: Bool = false
-    @State private var showCreateSheet: Bool = false
-    @State private var newName: String = ""
+
+    @State private var search = ""
+    @State private var groupFilter: Int64?          // nil = 全部分组；0 = 无分组
+    @State private var statusFilter: String?        // nil = 全部状态
+    @State private var visibleColumns: Set<KeyColumn> = Set(KeyColumn.allCases)
+
+    @State private var selectionMode = false
+    @State private var selectedIDs: Set<Int64> = []
+
+    @State private var editorTarget: KeyEditorTarget?
+    @State private var accessKey: APIKeyItem?
+    @State private var showColumnSettings = false
+    @State private var showBulkEdit = false
+    @State private var showLoginCover = false
+    @State private var toast: String?
+
     @State private var createdKey: APIKeyItem?
-    @State private var actionMessage: String?
+    @State private var pendingGroupKey: APIKeyItem?
+
+    private let pageSize = 50
 
     var body: some View {
         Group {
             if !session.isSignedIn {
-                ScrollView {
-                    LoginPromptCard { showLoginCover = true }
-                        .padding(16)
-                }
+                ScrollView { LoginPromptCard { showLoginCover = true }.padding(16) }
             } else {
-                keyList
+                content
             }
         }
         .navigationTitle("API 密钥")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbarBackground(.hidden, for: .navigationBar)
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
-                Button {
-                    showCreateSheet = true
+                Menu {
+                    Button {
+                        editorTarget = .create
+                    } label: {
+                        Label("创建密钥", systemImage: "plus")
+                    }
+                    Button {
+                        showBulkEdit = true
+                    } label: {
+                        Label("批量编辑", systemImage: "square.stack.3d.up")
+                    }
+                    .disabled(selectedIDs.isEmpty)
+                    Button {
+                        selectionMode.toggle()
+                        if !selectionMode { selectedIDs.removeAll() }
+                    } label: {
+                        Label(selectionMode ? "退出多选" : "多选", systemImage: "checklist")
+                    }
+                    Divider()
+                    Button {
+                        showColumnSettings = true
+                    } label: {
+                        Label("列设置", systemImage: "slider.horizontal.3")
+                    }
                 } label: {
-                    Label("新建密钥", systemImage: "plus")
+                    Image(systemName: "ellipsis.circle")
                 }
             }
         }
-        .refreshable { await load() }
+        .refreshable { await reload() }
         .task {
-            if session.isSignedIn && keys.isEmpty {
-                await load()
+            if session.isSignedIn {
+                await reload()
+                await loadGroups()
             }
         }
         .onChange(of: session.isSignedIn) { signedIn in
-            if signedIn && keys.isEmpty {
-                Task { await load() }
+            if signedIn && keys.isEmpty { Task { await reload() } }
+        }
+        .fullScreenCover(isPresented: $showLoginCover) { LoginWebCover(isPresented: $showLoginCover) }
+        .sheet(item: $editorTarget) { target in
+            KeyEditorSheet(target: target, groups: groups) { saved in
+                await reload()
+                if target.key == nil, let saved { createdKey = saved }
+                toast = target.key == nil ? "API 密钥创建成功" : "API 密钥更新成功"
             }
         }
-        .fullScreenCover(isPresented: $showLoginCover) {
-            LoginWebCover(isPresented: $showLoginCover)
+        .sheet(item: $accessKey) { key in
+            KeyAccessSheet(item: key)
         }
-        .sheet(isPresented: $showCreateSheet) {
-            createSheet
+        .sheet(isPresented: $showColumnSettings) {
+            columnSettingsSheet
         }
-        .onChange(of: showCreateSheet) { presented in
-            guard presented else { return }
-            newName = ""
-            quotaText = ""
-            ipWhitelist = ""
-            useExpiry = false
-            selectedGroupID = nil
+        .sheet(isPresented: $showBulkEdit) {
+            KeyBulkEditSheet(selectedIDs: Array(selectedIDs), groups: groups) { message in
+                toast = message
+                selectedIDs.removeAll()
+                selectionMode = false
+                await reload()
+            }
         }
         .sheet(item: $createdKey) { key in
-            CreatedKeySheet(key: key)
+            KeyAccessSheet(item: key, highlightCreated: true)
         }
-        .alert(item: $alertPayload) { payload in
-            Alert(title: Text(payload.title), message: Text(payload.message), dismissButton: .default(Text("好")))
+        .sheet(item: $pendingGroupKey) { key in
+            KeyGroupChangeSheet(item: key, groups: groups) { groupID in
+                pendingGroupKey = nil
+                Task { await applyGroupChange(key, groupID: groupID) }
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let toast {
+                Text(toast)
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .background(Capsule().fill(.ultraThinMaterial))
+                    .padding(.bottom, 18)
+                    .transition(.opacity)
+                    .task {
+                        try? await Task.sleep(nanoseconds: 2_200_000_000)
+                        self.toast = nil
+                    }
+            }
         }
     }
 
-    // MARK: List
+    // MARK: - 列表
 
-    private var keyList: some View {
+    private var content: some View {
         ScrollView {
-            VStack(spacing: 12) {
-                if let errorMessage = errorMessage {
-                    DataErrorCard(message: errorMessage) {
-                        Task { await load() }
+            LazyVStack(spacing: 12) {
+                filterBar
+                if let errorMessage {
+                    DataErrorCard(message: errorMessage) { Task { await reload() } }
+                } else if isLoading && keys.isEmpty {
+                    ProgressView().padding(.vertical, 50)
+                } else if filteredKeys.isEmpty {
+                    EmptyHint(text: "暂无 API 密钥", detail: "点右上角 ⋯ → 创建密钥 开始使用")
+                } else {
+                    ForEach(filteredKeys) { item in
+                        row(item)
                     }
-                }
-
-                if keys.isEmpty && errorMessage == nil {
-                    VStack(spacing: 10) {
-                        if isLoading {
-                            ProgressView()
-                        } else {
-                            PastelIconBadge(systemName: "key.slash", color: AIHubTheme.iconSky)
-                            Text("还没有 API 密钥")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .padding(.top, 60)
-                }
-
-                LazyVStack(spacing: 10) {
-                    ForEach(keys, id: \.id) { item in
-                        keyRow(item)
+                    if page < pages {
+                        LoadMoreRow(isLoading: isLoadingMore) { Task { await loadMore() } }
+                    } else if total > 0 {
+                        Text("共 \(total) 个密钥").font(.caption2).foregroundStyle(.secondary)
                     }
                 }
             }
             .padding(.horizontal, 16)
             .padding(.top, 12)
-            .padding(.bottom, 28)
+            .padding(.bottom, 32)
         }
     }
 
-    private func keyRow(_ item: APIKeyItem) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(item.name.isEmpty ? "未命名密钥" : item.name)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                Spacer()
-                statusBadge(item.status)
+    private var filteredKeys: [APIKeyItem] {
+        keys.filter { item in
+            if !search.isEmpty {
+                let needle = search.lowercased()
+                let hay = (item.name + " " + item.key).lowercased()
+                if !hay.contains(needle) { return false }
             }
-
-            Text(masked(item.key))
-                .font(.caption.monospaced())
-                .foregroundStyle(.secondary)
-                .textSelection(.enabled)
-                .lineLimit(1)
-
-            HStack(spacing: 10) {
-                if let group = item.group {
-                    Label(group.name, systemImage: "square.stack.3d.up")
-                } else {
-                    Label("默认分组", systemImage: "square.stack.3d.up")
-                }
-                Spacer()
-                Text("已用 \(Money.usd(item.quotaUsed))")
-                if let quota = item.quota, quota > 0 {
-                    Text("/ 限额 \(Money.usd(quota))")
+            if let groupFilter {
+                if groupFilter == 0 {
+                    if item.groupID != nil { return false }
+                } else if item.groupID != groupFilter {
+                    return false
                 }
             }
-            .font(.caption2)
-            .foregroundStyle(.secondary)
+            if let statusFilter, item.status != statusFilter { return false }
+            return true
+        }
+    }
 
-            HStack(spacing: 14) {
-                Button {
-                    copy(item.key)
+    private var filterBar: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass").font(.caption).foregroundStyle(.secondary)
+                    TextField("搜索名称或 Key…", text: $search)
+                        .font(.caption)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .background(RoundedRectangle(cornerRadius: 9).fill(Color.secondary.opacity(0.10)))
+
+                Menu {
+                    Button { groupFilter = nil } label: {
+                        Label("全部分组", systemImage: groupFilter == nil ? "checkmark" : "square.grid.2x2")
+                    }
+                    Button { groupFilter = 0 } label: {
+                        Label("无分组", systemImage: groupFilter == 0 ? "checkmark" : "minus.circle")
+                    }
+                    Divider()
+                    ForEach(groups) { group in
+                        Button {
+                            groupFilter = group.id
+                        } label: {
+                            Label(groupLabel(group), systemImage: groupFilter == group.id ? "checkmark" : "folder")
+                        }
+                    }
                 } label: {
-                    Label("复制", systemImage: "doc.on.doc")
+                    chip(groupFilterLabel, active: groupFilter != nil)
+                }
+
+                Menu {
+                    Button { statusFilter = nil } label: {
+                        Label("全部状态", systemImage: statusFilter == nil ? "checkmark" : "circle")
+                    }
+                    ForEach(["active", "inactive", "quota_exhausted", "expired"], id: \.self) { status in
+                        Button {
+                            statusFilter = status
+                        } label: {
+                            Label(statusLabel(status), systemImage: statusFilter == status ? "checkmark" : "circle.dashed")
+                        }
+                    }
+                } label: {
+                    chip(statusFilterLabel, active: statusFilter != nil)
+                }
+            }
+
+            if selectionMode {
+                HStack(spacing: 8) {
+                    Text("已选择 \(selectedIDs.count) 个密钥").font(.caption2).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("全选本页") { selectedIDs = Set(filteredKeys.map(\.id)) }
+                        .font(.caption2.weight(.semibold))
+                    Button("取消选择") { selectedIDs.removeAll() }
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Button {
+                        showBulkEdit = true
+                    } label: {
+                        Text("批量编辑").font(.caption2.weight(.semibold))
+                    }
+                    .disabled(selectedIDs.isEmpty)
+                }
+            }
+        }
+    }
+
+    private var groupFilterLabel: String {
+        guard let groupFilter else { return "全部分组" }
+        if groupFilter == 0 { return "无分组" }
+        return groups.first { $0.id == groupFilter }?.name ?? "#\(groupFilter)"
+    }
+
+    private var statusFilterLabel: String {
+        statusFilter.map { statusLabel($0) } ?? "全部状态"
+    }
+
+    private func statusLabel(_ status: String) -> String {
+        switch status {
+        case "active": return "活跃"
+        case "inactive": return "已停用"
+        case "quota_exhausted": return "额度耗尽"
+        case "expired": return "已过期"
+        default: return status
+        }
+    }
+
+    private func groupLabel(_ group: KeyGroupOption) -> String {
+        let multiplier = group.rateMultiplier.map { String(format: " ×%.3g", $0) } ?? ""
+        return group.name + multiplier
+    }
+
+    private func chip(_ title: String, active: Bool) -> some View {
+        Text(title)
+            .font(.caption2.weight(.semibold))
+            .lineLimit(1)
+            .padding(.horizontal, 9)
+            .padding(.vertical, 6)
+            .background(Capsule().fill(active
+                                       ? AIHubTheme.accent(for: colorScheme).opacity(0.16)
+                                       : Color.secondary.opacity(0.10)))
+            .foregroundStyle(active ? AIHubTheme.accent(for: colorScheme) : .secondary)
+    }
+
+    // MARK: - 单行
+
+    private func row(_ item: APIKeyItem) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            if selectionMode {
+                Button {
+                    if selectedIDs.contains(item.id) { selectedIDs.remove(item.id) }
+                    else { selectedIDs.insert(item.id) }
+                } label: {
+                    Image(systemName: selectedIDs.contains(item.id) ? "checkmark.circle.fill" : "circle")
+                        .font(.system(size: 18))
+                        .foregroundStyle(selectedIDs.contains(item.id)
+                                         ? AIHubTheme.accent(for: colorScheme) : .secondary)
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 2)
+            }
+
+            Button {
+                editorTarget = .edit(item)
+            } label: {
+                KeyRowCard(item: item,
+                           visible: visibleColumns,
+                           groupName: item.group?.name ?? groupName(for: item.groupID))
+            }
+            .buttonStyle(.plain)
+
+            Menu {
+                Button { editorTarget = .edit(item) } label: {
+                    Label("编辑密钥", systemImage: "square.and.pencil")
+                }
+                Button { accessKey = item } label: {
+                    Label("使用密钥", systemImage: "terminal")
                 }
                 Button {
-                    Task { await toggleStatus(item) }
+                    Task { await changeGroup(item) }
                 } label: {
-                    Label(item.status == "active" ? "停用" : "启用",
+                    Label("更换分组", systemImage: "arrow.triangle.swap")
+                }
+                Button {
+                    Task { await toggle(item) }
+                } label: {
+                    Label(item.status == "active" ? "禁用" : "启用",
                           systemImage: item.status == "active" ? "pause.circle" : "play.circle")
                 }
-                Spacer()
-                Text("创建于 \(DateParser.short(item.createdAt))")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
-            }
-            .font(.caption.weight(.medium))
-            .buttonStyle(.borderless)
-            .tint(AIHubTheme.accent(for: colorScheme))
-        }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(AIHubTheme.cardBackground(for: colorScheme))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(AIHubTheme.separator(for: colorScheme), lineWidth: 0.8)
-        )
-        .contextMenu {
-            Button {
-                copy(item.key)
+                Divider()
+                Button {
+                    Task { await resetQuota(item) }
+                } label: {
+                    Label("重置已用额度", systemImage: "arrow.counterclockwise")
+                }
+                .disabled(!item.hasQuotaLimit && (item.quotaUsed ?? 0) == 0)
+                Button {
+                    Task { await resetRateLimit(item) }
+                } label: {
+                    Label("重置速率限制用量", systemImage: "gauge.with.needle")
+                }
+                .disabled(!item.hasRateLimit)
+                Divider()
+                Button(role: .destructive) {
+                    Task { await delete(item) }
+                } label: {
+                    Label("删除密钥", systemImage: "trash")
+                }
             } label: {
-                Label("复制完整密钥", systemImage: "doc.on.doc")
-            }
-            Button(role: .destructive) {
-                Task { await deleteKey(item) }
-            } label: {
-                Label("删除密钥", systemImage: "trash")
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 26, height: 30)
             }
         }
     }
 
-    private func statusBadge(_ status: String) -> some View {
-        Text(status == "active" ? "启用" : "停用")
-            .font(.caption2.weight(.semibold))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background((status == "active" ? AIHubTheme.iconEmerald : AIHubTheme.iconRose).opacity(0.14))
-            .foregroundStyle(status == "active" ? AIHubTheme.iconEmerald : AIHubTheme.iconRose)
-            .clipShape(Capsule())
+    private func groupName(for id: Int64?) -> String? {
+        guard let id else { return nil }
+        return groups.first { $0.id == id }?.name
     }
 
-    // MARK: Create sheet
+    // MARK: - 列设置
 
-    private var createSheet: some View {
+    private var columnSettingsSheet: some View {
         NavigationStack {
-            Form {
+            List {
                 Section {
-                    TextField("密钥名称（例如：我的测试端）", text: $newName)
-                    NavigationLink {
-                        GroupPickerView(groups: groups, selected: $selectedGroupID)
-                    } label: {
-                        HStack {
-                            Text("分组")
-                            Spacer()
-                            Text(selectedGroupName)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                        }
+                    ForEach(KeyColumn.allCases) { column in
+                        Toggle(column.title, isOn: Binding(
+                            get: { visibleColumns.contains(column) },
+                            set: { on in
+                                if on { visibleColumns.insert(column) } else { visibleColumns.remove(column) }
+                            }))
+                        .font(.caption)
                     }
-                } header: {
-                    Text("基本信息")
                 } footer: {
-                    Text("留空分组则使用账号默认分组。创建后完整密钥只显示一次。")
+                    Text("名称、密钥、状态、操作固定显示，不可隐藏。")
+                        .font(.caption2)
                 }
-
                 Section {
-                    DisclosureGroup("额度与限制（可选）") {
-                        TextField("额度上限（美元，留空不限）", text: $quotaText)
-                            .keyboardType(.decimalPad)
-                        TextField("IP 白名单（逗号分隔，留空不限）", text: $ipWhitelist)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                        Toggle("设置过期时间", isOn: $useExpiry)
-                        if useExpiry {
-                            DatePicker("过期于", selection: $expiryDate, displayedComponents: [.date, .hourAndMinute])
-                        }
+                    Button("恢复默认") {
+                        visibleColumns = Set(KeyColumn.allCases)
                     }
-                } footer: {
-                    Text("对应网页创建弹窗里的 quota / ip_whitelist / expires_at 字段。")
+                    .font(.caption)
                 }
             }
-            .navigationTitle("新建密钥")
+            .navigationTitle("列设置")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    Button("取消") { showCreateSheet = false }
-                }
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("创建") {
-                        Task { await createKey() }
-                    }
-                    .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty || isCreating)
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { showColumnSettings = false }
                 }
             }
-            .task { await loadGroupsIfNeeded() }
         }
         .presentationDetents([.medium, .large])
     }
 
-    private var selectedGroupName: String {
-        guard let id = selectedGroupID,
-              let group = groups.first(where: { $0.id == id }) else { return "默认分组" }
-        return group.name
-    }
+    // MARK: - 数据
 
-    // MARK: Actions
-
-    private struct AlertPayload: Identifiable {
-        let id = UUID()
-        let title: String
-        let message: String
-    }
-    @State private var alertPayload: AlertPayload?
-    @State private var groups: [AvailableGroupOption] = []
-    @State private var selectedGroupID: Int64?
-    @State private var quotaText: String = ""
-    @State private var ipWhitelist: String = ""
-    @State private var useExpiry: Bool = false
-    @State private var expiryDate: Date = Date().addingTimeInterval(30 * 24 * 3600)
-    @State private var isCreating: Bool = false
-
-    private func copy(_ value: String) {
-        UIPasteboard.general.string = value
-        alertPayload = AlertPayload(title: "已复制", message: "完整密钥已复制到剪贴板")
-        Haptics.success()
-    }
-
-    @MainActor
-    private func load() async {
+    private func reload() async {
         isLoading = true
         errorMessage = nil
         defer { isLoading = false }
         do {
-            let result = try await APIClient.shared.get(PaginatedKeys.self,
-                                                         path: "/keys",
-                                                         query: [URLQueryItem(name: "page", value: "1"),
-                                                                 URLQueryItem(name: "page_size", value: "100")])
+            let result = try await KeysService.list(page: 1, pageSize: pageSize)
             keys = result.items
+            page = result.page
+            pages = result.pages
+            total = result.total
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
-    @MainActor
-    private func createKey() async {
-        let name = newName.trimmingCharacters(in: .whitespaces)
-        guard !name.isEmpty else { return }
-        isCreating = true
-        defer { isCreating = false }
-
-        var body: [String: Any] = ["name": name]
-        if let groupID = selectedGroupID { body["group_id"] = groupID }
-        if let quota = Double(quotaText.replacingOccurrences(of: ",", with: "")), quota > 0 {
-            body["quota"] = quota
-        }
-        let whitelist = ipWhitelist
-            .split(whereSeparator: { $0 == "," || $0 == " " })
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-        if !whitelist.isEmpty { body["ip_whitelist"] = whitelist }
-        if useExpiry {
-            let formatter = ISO8601DateFormatter()
-            formatter.formatOptions = [.withInternetDateTime]
-            body["expires_at"] = formatter.string(from: expiryDate)
-        }
-
+    private func loadMore() async {
+        guard !isLoadingMore, page < pages else { return }
+        isLoadingMore = true
+        defer { isLoadingMore = false }
         do {
-            let created = try await APIClient.shared.post(APIKeyItem.self, path: "/keys", body: body)
-            showCreateSheet = false
-            newName = ""
-            quotaText = ""
-            ipWhitelist = ""
-            useExpiry = false
-            selectedGroupID = nil
-            Haptics.success()
-            await load()
-            createdKey = created
+            let result = try await KeysService.list(page: page + 1, pageSize: pageSize)
+            keys.append(contentsOf: result.items)
+            page = result.page
+            pages = result.pages
+            total = result.total
         } catch {
-            alertPayload = AlertPayload(title: "创建失败", message: error.localizedDescription)
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func loadGroups() async {
+        guard groups.isEmpty else { return }
+        groups = (try? await KeysService.groups()) ?? []
+    }
+
+    private func replace(_ item: APIKeyItem) {
+        if let index = keys.firstIndex(where: { $0.id == item.id }) {
+            keys[index] = item
+        }
+    }
+
+    private func toggle(_ item: APIKeyItem) async {
+        do {
+            let updated = try await KeysService.setStatus(id: item.id,
+                                                          status: item.status == "active" ? "inactive" : "active")
+            replace(updated)
+            toast = updated.status == "active" ? "API 密钥已启用" : "API 密钥已禁用"
+            Haptics.success()
+        } catch {
+            toast = error.localizedDescription
             Haptics.failure()
         }
     }
 
-    @MainActor
-    private func loadGroupsIfNeeded() async {
-        guard groups.isEmpty else { return }
+    private func resetQuota(_ item: APIKeyItem) async {
         do {
-            let payload = try await APIClient.shared.request("GET", "/groups/available")
-            guard let rows = payload as? [[String: Any]] else { return }
-            groups = rows.compactMap { raw in
-                guard let id = ProviderHallParser.int(raw["id"]) else { return nil }
-                let name = ProviderHallParser.str(raw["name"]) ?? ProviderHallParser.str(raw["public_code"]) ?? "分组 #\(id)"
-                return AvailableGroupOption(id: Int64(id),
-                                            name: name,
-                                            platform: ProviderHallParser.str(raw["platform"]) ?? "",
-                                            multiplier: ProviderHallParser.dbl(raw["rate_multiplier"]))
-            }
-        } catch {
-            // 分组列表拉不到就继续用默认分组，不阻塞创建。
-        }
-    }
-
-    @MainActor
-    private func toggleStatus(_ item: APIKeyItem) async {
-        let next = item.status == "active" ? "inactive" : "active"
-        do {
-            _ = try await APIClient.shared.request("PUT", "/keys/\(item.id)", body: ["status": next])
-            await load()
-        } catch {
-            alertPayload = AlertPayload(title: "操作失败", message: error.localizedDescription)
-        }
-    }
-
-    @MainActor
-    private func deleteKey(_ item: APIKeyItem) async {
-        do {
-            _ = try await APIClient.shared.request("DELETE", "/keys/\(item.id)")
-            keys.removeAll { $0.id == item.id }
+            let updated = try await KeysService.resetQuota(id: item.id)
+            replace(updated)
+            toast = "额度重置成功"
             Haptics.success()
         } catch {
-            alertPayload = AlertPayload(title: "删除失败", message: error.localizedDescription)
+            toast = "重置额度失败：" + error.localizedDescription
+        }
+    }
+
+    private func resetRateLimit(_ item: APIKeyItem) async {
+        do {
+            let updated = try await KeysService.resetRateLimit(id: item.id)
+            replace(updated)
+            toast = "速率限制已重置"
+            Haptics.success()
+        } catch {
+            toast = "重置速率限制失败：" + error.localizedDescription
+        }
+    }
+
+    private func delete(_ item: APIKeyItem) async {
+        do {
+            try await KeysService.delete(id: item.id)
+            keys.removeAll { $0.id == item.id }
+            total = max(0, total - 1)
+            toast = "API 密钥删除成功"
+            Haptics.success()
+        } catch {
+            toast = "删除失败：" + error.localizedDescription
+        }
+    }
+
+    private func changeGroup(_ item: APIKeyItem) async {
+        pendingGroupKey = item
+    }
+
+    private func applyGroupChange(_ item: APIKeyItem, groupID: Int64?) async {
+        do {
+            let updated = try await KeysService.setGroup(id: item.id, groupID: groupID)
+            replace(updated)
+            toast = "分组更换成功"
+            Haptics.success()
+        } catch {
+            toast = "更换分组失败：" + error.localizedDescription
+            Haptics.failure()
         }
     }
 }
 
-private func masked(_ key: String) -> String {
-    guard key.count > 12 else { return key }
-    let head = String(key.prefix(8))
-    let tail = String(key.suffix(4))
-    return "\(head)••••\(tail)"
-}
+// MARK: - 行卡片
 
-// MARK: - 分组选择与创建结果
-
-struct AvailableGroupOption: Identifiable {
-    let id: Int64
-    let name: String
-    let platform: String
-    let multiplier: Double?
-}
-
-private struct GroupPickerView: View {
-    let groups: [AvailableGroupOption]
-    @Binding var selected: Int64?
-    @Environment(\.dismiss) private var dismiss
-
-    @State private var search: String = ""
-
-    private var filtered: [AvailableGroupOption] {
-        let keyword = search.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !keyword.isEmpty else { return groups }
-        return groups.filter {
-            $0.name.lowercased().contains(keyword) || $0.platform.lowercased().contains(keyword)
-        }
-    }
+struct KeyRowCard: View {
+    let item: APIKeyItem
+    let visible: Set<KeysView.KeyColumn>
+    let groupName: String?
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        List {
-            Button {
-                selected = nil
-                dismiss()
-            } label: {
-                HStack {
-                    Text("默认分组")
-                    Spacer()
-                    if selected == nil { Image(systemName: "checkmark") }
+        NativeCard {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(spacing: 6) {
+                    Text(item.name.isEmpty ? "未命名密钥" : item.name)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                    statusBadge
+                    if item.hasIPRestriction {
+                        badge("IP 限制", AIHubTheme.iconAmber)
+                    }
+                    if item.failoverEnabled == true {
+                        badge("故障转移", AIHubTheme.iconBlue)
+                    }
+                    if item.rateChangeNotifyEnabled == true {
+                        badge("倍率邮件", AIHubTheme.iconSky)
+                    }
+                    Spacer(minLength: 2)
+                    Text("ID \(item.id)")
+                        .font(.system(size: 9, design: .monospaced))
+                        .foregroundStyle(.secondary)
                 }
-            }
-            ForEach(filtered) { group in
-                Button {
-                    selected = group.id
-                    dismiss()
-                } label: {
-                    HStack(spacing: 8) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(group.name).font(.subheadline)
-                            if !group.platform.isEmpty {
-                                Text(group.platform).font(.caption2).foregroundStyle(.secondary)
-                            }
-                        }
-                        Spacer()
-                        if let multiplier = group.multiplier {
-                            Text("×" + String(format: "%.3g", multiplier))
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                        if selected == group.id { Image(systemName: "checkmark") }
+
+                HStack(spacing: 6) {
+                    Text(maskedKey(item.key))
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Button {
+                        UIPasteboard.general.string = item.key
+                        Haptics.success()
+                    } label: {
+                        Image(systemName: "doc.on.doc").font(.system(size: 10))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    if let groupName {
+                        Text(groupName)
+                            .font(.system(size: 9, weight: .semibold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(Color.secondary.opacity(0.12)))
+                            .lineLimit(1)
+                    } else {
+                        Text("无分组")
+                            .font(.system(size: 9, weight: .semibold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(AIHubTheme.iconRose.opacity(0.14)))
+                            .foregroundStyle(AIHubTheme.iconRose)
                     }
                 }
+
+                if visible.contains(.usage), item.hasRateLimit {
+                    usageBars
+                }
+                if visible.contains(.quota), item.hasQuotaLimit {
+                    quotaBar
+                }
+
+                HStack(spacing: 8) {
+                    if visible.contains(.concurrency) {
+                        info("并发", "\(item.currentConcurrency ?? 0)")
+                    }
+                    if visible.contains(.models) {
+                        info("模型", (item.modelRestrictions ?? []).isEmpty
+                             ? "不限" : "\(item.modelRestrictions?.count ?? 0) 个")
+                    }
+                    if (item.maxRateMultiplier ?? 0) > 0 {
+                        info("最大倍率", String(format: "%.4g", item.maxRateMultiplier ?? 0))
+                    }
+                    Spacer(minLength: 0)
+                }
+
+                HStack(spacing: 8) {
+                    if visible.contains(.lastUsed) {
+                        Text("上次 " + (item.lastUsedAt.map { DateParser.short($0) } ?? "未使用"))
+                            .font(.system(size: 9))
+                            .foregroundStyle(.secondary)
+                    }
+                    if visible.contains(.ip), let ip = item.lastUsedIP {
+                        Text(ip).font(.system(size: 9, design: .monospaced)).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    if visible.contains(.expires) {
+                        Text(item.expiresAt.map { "到期 " + DateParser.short($0) } ?? "永久有效")
+                            .font(.system(size: 9))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                if let created = item.createdAt, visible.contains(.created) {
+                    Text("创建 " + DateParser.short(created))
+                        .font(.system(size: 9))
+                        .foregroundStyle(.secondary)
+                }
             }
         }
-        .listStyle(.plain)
-        .searchable(text: $search, prompt: "搜索分组名或平台")
-        .navigationTitle("选择分组")
-        .navigationBarTitleDisplayMode(.inline)
     }
-}
 
-private struct CreatedKeySheet: View {
-    let key: APIKeyItem
-    @Environment(\.dismiss) private var dismiss
-
-    @State private var copied: Bool = false
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 16) {
-                Image(systemName: "key.horizontal.fill")
-                    .font(.system(size: 34))
-                    .foregroundStyle(AIHubTheme.iconAmber)
-                    .padding(.top, 24)
-
-                Text(key.name)
-                    .font(.headline)
-
-                Text(key.key)
-                    .font(.footnote.monospaced())
-                    .textSelection(.enabled)
-                    .multilineTextAlignment(.center)
-                    .padding(12)
-                    .frame(maxWidth: .infinity)
-                    .background(
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(Color.secondary.opacity(0.12))
-                    )
-                    .padding(.horizontal, 16)
-
-                Text("完整密钥只显示这一次，关掉这个弹层后只能看到掩码。")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 24)
-
-                Button {
-                    UIPasteboard.general.string = key.key
-                    copied = true
-                    Haptics.success()
-                } label: {
-                    Label(copied ? "已复制" : "复制密钥", systemImage: copied ? "checkmark" : "doc.on.doc")
-                        .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(AIHubTheme.accent(for: .light))
-                        )
-                        .foregroundStyle(.white)
-                }
-                .buttonStyle(.plain)
-                .padding(.horizontal, 16)
-
-                Spacer()
-            }
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
-                }
-            }
-            .navigationTitle("密钥已创建")
-            .navigationBarTitleDisplayMode(.inline)
+    private var usageBars: some View {
+        VStack(spacing: 3) {
+            bar("5h", item.usage5h ?? 0, item.rateLimit5h ?? 0)
+            bar("1d", item.usage1d ?? 0, item.rateLimit1d ?? 0)
+            bar("7d", item.usage7d ?? 0, item.rateLimit7d ?? 0)
         }
-        .presentationDetents([.medium])
+    }
+
+    private func bar(_ label: String, _ used: Double, _ limit: Double) -> some View {
+        let ratio = limit > 0 ? min(1, used / limit) : 0
+        let tint: Color = ratio >= 1 ? AIHubTheme.iconRose
+            : (ratio >= 0.8 ? AIHubTheme.iconAmber : AIHubTheme.accent(for: colorScheme))
+        return HStack(spacing: 6) {
+            Text(label)
+                .font(.system(size: 8, weight: .semibold, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .frame(width: 18, alignment: .leading)
+            GeometryReader { geometry in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.secondary.opacity(0.12))
+                    Capsule().fill(tint.opacity(0.75))
+                        .frame(width: max(1, geometry.size.width * ratio))
+                }
+            }
+            .frame(height: 4)
+            Text(String(format: "$%.2f/$%.2f", used, limit))
+                .font(.system(size: 8, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .frame(width: 78, alignment: .trailing)
+        }
+    }
+
+    private var quotaBar: some View {
+        let quota = item.quota ?? 0
+        let used = item.quotaUsed ?? 0
+        let ratio = quota > 0 ? min(1, used / quota) : 0
+        let tint: Color = ratio >= 1 ? AIHubTheme.iconRose
+            : (ratio >= 0.8 ? AIHubTheme.iconAmber : AIHubTheme.accent(for: colorScheme))
+        return VStack(spacing: 3) {
+            HStack(spacing: 6) {
+                Text("额度").font(.system(size: 8, weight: .semibold)).foregroundStyle(.secondary)
+                    .frame(width: 18, alignment: .leading)
+                GeometryReader { geometry in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.secondary.opacity(0.12))
+                        Capsule().fill(tint.opacity(0.75))
+                            .frame(width: max(1, geometry.size.width * ratio))
+                    }
+                }
+                .frame(height: 4)
+                Text(String(format: "$%.2f/$%.2f", used, quota))
+                    .font(.system(size: 8, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 78, alignment: .trailing)
+            }
+        }
+    }
+
+    private func info(_ title: String, _ value: String) -> some View {
+        HStack(spacing: 3) {
+            Text(title).font(.system(size: 9)).foregroundStyle(.secondary)
+            Text(value).font(.system(size: 9, weight: .semibold))
+        }
+    }
+
+    private var statusBadge: some View {
+        Text(item.statusLabel)
+            .font(.system(size: 9, weight: .semibold))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Capsule().fill(statusColor.opacity(0.16)))
+            .foregroundStyle(statusColor)
+    }
+
+    private var statusColor: Color {
+        switch item.status {
+        case "active": return AIHubTheme.iconEmerald
+        case "quota_exhausted", "expired": return AIHubTheme.iconRose
+        default: return Color.secondary
+        }
+    }
+
+    private func badge(_ text: String, _ color: Color) -> some View {
+        Text(text)
+            .font(.system(size: 8, weight: .semibold))
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1)
+            .background(Capsule().fill(color.opacity(0.14)))
+            .foregroundStyle(color)
+    }
+
+    private func maskedKey(_ key: String) -> String {
+        guard key.count > 12 else { return key }
+        return String(key.prefix(8)) + "••••" + String(key.suffix(4))
     }
 }

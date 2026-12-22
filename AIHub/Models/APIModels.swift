@@ -76,6 +76,42 @@ struct APIKeyItem: Decodable {
     let currentConcurrency: Int?
     let group: APIKeyGroup?
 
+    // 网页「API 密钥」表格 / 编辑弹窗里出现、之前没接的字段。
+    let userID: Int64?
+    let ipWhitelist: [String]?
+    let ipBlacklist: [String]?
+    let modelRestrictions: [String]?
+    let lastUsedAt: String?
+    let lastUsedIP: String?
+    let maxRateMultiplier: Double?
+    let rateChangeNotifyEnabled: Bool?
+    let rateLimit5h: Double?
+    let rateLimit1d: Double?
+    let rateLimit7d: Double?
+    let usage5h: Double?
+    let usage1d: Double?
+    let usage7d: Double?
+    let updatedAt: String?
+    let failoverEnabled: Bool?
+    let failoverReminderEnabled: Bool?
+    let failoverStrategy: String?
+    let failoverImplicitStrategy: String?
+    let failoverRecoveryMode: String?
+    let failoverAllowOtherGroups: Bool?
+    let failoverGroupIDs: [Int64]?
+    let failoverExcludedGroupIDs: [Int64]?
+    let failoverRequiredModels: [String]?
+    let failoverMinSuccessRate: Double?
+    let failoverMinCacheHitRate: Double?
+    let failoverMinRateMultiplier: Double?
+    let failoverRankingWindow: String?
+    let failoverSkipHallWarnings: Bool?
+    let failoverSkipInputWarning: Bool?
+    let failoverRequireModelDetectionPassed: Bool?
+    let failoverMinGridPassPercent: Double?
+    let failoverRecoveryMinImprovementPercent: Double?
+    let failoverRecoveryCooldownMinutes: Double?
+
     enum CodingKeys: String, CodingKey {
         case id, key, name, status, group
         case groupID = "group_id"
@@ -83,6 +119,54 @@ struct APIKeyItem: Decodable {
         case expiresAt = "expires_at"
         case createdAt = "created_at"
         case currentConcurrency = "current_concurrency"
+        case userID = "user_id"
+        case ipWhitelist = "ip_whitelist"
+        case ipBlacklist = "ip_blacklist"
+        case modelRestrictions = "model_restrictions"
+        case lastUsedAt = "last_used_at"
+        case lastUsedIP = "last_used_ip"
+        case maxRateMultiplier = "max_rate_multiplier"
+        case rateChangeNotifyEnabled = "rate_change_notify_enabled"
+        case rateLimit5h = "rate_limit_5h"
+        case rateLimit1d = "rate_limit_1d"
+        case rateLimit7d = "rate_limit_7d"
+        case usage5h = "usage_5h"
+        case usage1d = "usage_1d"
+        case usage7d = "usage_7d"
+        case updatedAt = "updated_at"
+        case failoverEnabled = "failover_enabled"
+        case failoverReminderEnabled = "failover_reminder_enabled"
+        case failoverStrategy = "failover_strategy"
+        case failoverImplicitStrategy = "failover_implicit_strategy"
+        case failoverRecoveryMode = "failover_recovery_mode"
+        case failoverAllowOtherGroups = "failover_allow_other_groups"
+        case failoverGroupIDs = "failover_group_ids"
+        case failoverExcludedGroupIDs = "failover_excluded_group_ids"
+        case failoverRequiredModels = "failover_required_models"
+        case failoverMinSuccessRate = "failover_min_success_rate"
+        case failoverMinCacheHitRate = "failover_min_cache_hit_rate"
+        case failoverMinRateMultiplier = "failover_min_rate_multiplier"
+        case failoverRankingWindow = "failover_ranking_window"
+        case failoverSkipHallWarnings = "failover_skip_hall_warnings"
+        case failoverSkipInputWarning = "failover_skip_input_warning"
+        case failoverRequireModelDetectionPassed = "failover_require_model_detection_passed"
+        case failoverMinGridPassPercent = "failover_min_grid_pass_percent"
+        case failoverRecoveryMinImprovementPercent = "failover_recovery_min_improvement_percent"
+        case failoverRecoveryCooldownMinutes = "failover_recovery_cooldown_minutes"
+    }
+
+    /// 网页「额度」列：0 / null 表示不限。
+    var hasQuotaLimit: Bool { (quota ?? 0) > 0 }
+    var hasRateLimit: Bool { (rateLimit5h ?? 0) > 0 || (rateLimit1d ?? 0) > 0 || (rateLimit7d ?? 0) > 0 }
+    var hasIPRestriction: Bool { !(ipWhitelist ?? []).isEmpty || !(ipBlacklist ?? []).isEmpty }
+    var statusLabel: String {
+        switch status {
+        case "active": return "活跃"
+        case "inactive": return "已停用"
+        case "quota_exhausted": return "额度耗尽"
+        case "expired": return "已过期"
+        default: return status
+        }
     }
 }
 
@@ -99,6 +183,50 @@ struct APIKeyGroup: Decodable {
     enum CodingKeys: String, CodingKey {
         case id, name, platform
         case rateMultiplier = "rate_multiplier"
+    }
+}
+
+/// `GET /groups/available?include_failover_destinations=true` 的一项。
+struct KeyGroupOption: Decodable, Identifiable {
+    let id: Int64
+    let name: String
+    let platform: String?
+    let rateMultiplier: Double?
+    let isExclusive: Bool?
+    let subscriptionType: String?
+    let status: String?
+    let description: String?
+    let publicCode: String?
+    let failoverDestinationEligible: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, platform, status, description
+        case rateMultiplier = "rate_multiplier"
+        case isExclusive = "is_exclusive"
+        case subscriptionType = "subscription_type"
+        case publicCode = "public_code"
+        case failoverDestinationEligible = "failover_destination_eligible"
+    }
+
+    var providerKey: String {
+        let p = (platform ?? "").lowercased()
+        if p.contains("anthropic") || p.contains("claude") { return "anthropic" }
+        if p.contains("openai") || p.contains("gpt") { return "openai" }
+        if p.contains("gemini") || p.contains("google") { return "gemini" }
+        if p.contains("grok") || p.contains("xai") { return "grok" }
+        if ["deepseek", "kimi", "moonshot", "glm", "zhipu", "minimax", "qwen", "doubao"].contains(where: { p.contains($0) }) { return "domestic" }
+        return "other"
+    }
+
+    var providerLabel: String {
+        switch providerKey {
+        case "anthropic": return "Anthropic / Claude"
+        case "openai": return "OpenAI / GPT"
+        case "gemini": return "Gemini"
+        case "grok": return "Grok / xAI"
+        case "domestic": return "国产模型"
+        default: return "其他 / 混合"
+        }
     }
 }
 
