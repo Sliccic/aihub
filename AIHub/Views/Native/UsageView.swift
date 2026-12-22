@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// 使用记录 — 原生重做 `/usage`，与网页「使用记录」同源同功能：
 /// 用量明细（`/usage` + `/usage/stats`）、错误请求（`/usage/errors`）、
@@ -169,7 +168,7 @@ struct UsageView: View {
         .sheet(isPresented: $showModelSearch) {
             modelSearchSheet
         }
-        .sheet(item: Binding(get: { shareURL.map(ShareFile.init) },
+        .sheet(item: Binding(get: { shareURL.map { ShareFile(url: \) } },
                              set: { if $0 == nil { shareURL = nil } })) { file in
             ShareSheet(items: [file.url])
         }
