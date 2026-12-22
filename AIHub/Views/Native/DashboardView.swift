@@ -191,41 +191,59 @@ struct DashboardView: View {
         )
     }
 
+    /// 「接口」下的入口（密钥 / 用量）直接切到接口 tab 的对应分段，不在工作台栈里再压一份；
+    /// 其余入口保持普通 push。
+    @ViewBuilder
     private func quickLink(_ section: ConsoleSection, _ icon: String, _ tint: Color) -> some View {
-        NavigationLink {
-            if section.hasNativeScreen {
-                SectionDestination(section: section)
-            } else {
-                WebRouteView(section: section)
+        if ConsoleSection.apiItems.contains(section) {
+            Button {
+                router.open(section)
+            } label: {
+                quickTile(section, icon, tint)
             }
-        } label: {
-            VStack(spacing: 6) {
-                PastelIconBadge(systemName: icon, color: tint)
-                Text(section.title)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.primary)
+            .buttonStyle(.plain)
+        } else {
+            NavigationLink {
+                if section.hasNativeScreen {
+                    SectionDestination(section: section)
+                } else {
+                    WebRouteView(section: section)
+                }
+            } label: {
+                quickTile(section, icon, tint)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 10)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(AIHubTheme.pageBackground(for: colorScheme).opacity(0.6))
-            )
+            .buttonStyle(.plain)
         }
-        .buttonStyle(.plain)
     }
 
-    /// 工作台的「使用记录」与「接口 → 用量」是同一张表，这里直接进原生用量页。
+    private func quickTile(_ section: ConsoleSection, _ icon: String, _ tint: Color) -> some View {
+        VStack(spacing: 6) {
+            PastelIconBadge(systemName: icon, color: tint)
+            Text(section.title)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.primary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 10)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(AIHubTheme.pageBackground(for: colorScheme).opacity(0.6))
+        )
+    }
+
+    /// 跳到「接口 → 用量」：与工作台「使用记录」是同一张表、同一个界面。
     private var webFallbackLink: some View {
-        NavigationLink {
-            UsageView()
+        Button {
+            router.openUsage()
         } label: {
-            Label("查看全部使用记录（与接口用量同一页）", systemImage: "chart.bar.doc.horizontal")
+            Label("前往 接口 → 用量（同一页）", systemImage: "chart.bar.doc.horizontal")
                 .font(.footnote.weight(.medium))
                 .foregroundStyle(AIHubTheme.accent(for: colorScheme))
         }
         .buttonStyle(.plain)
     }
+
+    private var router: ConsoleRouter { ConsoleRouter.shared }
 
     // MARK: Data
 

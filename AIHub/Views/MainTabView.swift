@@ -5,7 +5,7 @@ struct MainTabView: View {
     @EnvironmentObject private var manager: ConsoleWebManager
     @EnvironmentObject private var session: SessionStore
     @AppStorage("aihub_dark_mode") private var isDarkMode: Bool = false
-    @State private var selectedTab: ConsoleTab = .workspace
+    @ObservedObject private var router = ConsoleRouter.shared
     @Namespace private var dockNamespace
 
     private var activeScheme: ColorScheme {
@@ -18,16 +18,16 @@ struct MainTabView: View {
                 .ignoresSafeArea()
 
             Group {
-                switch selectedTab {
+                switch router.tab {
                 case .workspace:
                     NavigationStack {
                         SegmentedConsoleTab(sections: ConsoleSection.workspaceItems,
-                                            initialSection: .dashboard)
+                                            currentSection: $router.workspaceSection)
                     }
                 case .api:
                     NavigationStack {
                         SegmentedConsoleTab(sections: ConsoleSection.apiItems,
-                                            initialSection: .apiKeys)
+                                            currentSection: $router.apiSection)
                     }
                 case .billing:
                     NavigationStack {
@@ -40,12 +40,12 @@ struct MainTabView: View {
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                LiquidGlassTabDock(selectedTab: $selectedTab, namespace: dockNamespace)
+                LiquidGlassTabDock(selectedTab: $router.tab, namespace: dockNamespace)
             }
         }
         .tint(isDarkMode ? AIHubTheme.tealDarkHighlight : AIHubTheme.teal)
         .preferredColorScheme(activeScheme)
-        .onChange(of: selectedTab) { _ in
+        .onChange(of: router.tab) { _ in
             Haptics.selection()
         }
     }
@@ -59,12 +59,7 @@ private struct SegmentedConsoleTab: View {
     @Namespace private var segNamespace
 
     let sections: [ConsoleSection]
-    @State private var currentSection: ConsoleSection
-
-    init(sections: [ConsoleSection], initialSection: ConsoleSection) {
-        self.sections = sections
-        _currentSection = State(initialValue: initialSection)
-    }
+    @Binding var currentSection: ConsoleSection
 
     var body: some View {
         ZStack {
