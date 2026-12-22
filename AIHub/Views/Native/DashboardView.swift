@@ -215,13 +215,14 @@ struct DashboardView: View {
         .buttonStyle(.plain)
     }
 
+    /// 工作台的「使用记录」与「接口 → 用量」是同一张表，这里直接进原生用量页。
     private var webFallbackLink: some View {
         NavigationLink {
-            WebRouteView(section: .dashboard)
+            UsageView()
         } label: {
-            Label("打开网页原版仪表盘（同一路由 /dashboard）", systemImage: "safari")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+            Label("查看全部使用记录（与接口用量同一页）", systemImage: "chart.bar.doc.horizontal")
+                .font(.footnote.weight(.medium))
+                .foregroundStyle(AIHubTheme.accent(for: colorScheme))
         }
         .buttonStyle(.plain)
     }

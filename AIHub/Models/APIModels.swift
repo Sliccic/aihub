@@ -281,6 +281,32 @@ struct UsageLogItem: Decodable, Identifiable {
     let cacheReadCost: Double?
     let cacheCreationCost: Double?
 
+    /// 网页列里还显示、但早先没接的字段（真实响应里都带着）。
+    let group: UsageGroupRef?
+    let billingType: Int?
+    let nativeCompactionV2: Bool?
+    let openaiWSMode: String?
+    let longContextBillingApplied: Bool?
+    let cacheTTLOverridden: Bool?
+    let cacheCreation5mTokens: Int?
+    let cacheCreation30mTokens: Int?
+    let cacheCreation1hTokens: Int?
+    let cacheCreation12hTokens: Int?
+    let imageSize: String?
+    let imageSizeSource: String?
+    let imageInputSize: String?
+    let imageOutputSize: String?
+    let imageInputTokens: Int?
+    let imageOutputTokens: Int?
+    let imageInputCost: Double?
+    let imageOutputCost: Double?
+    let rateMode: String?
+    let rateSource: String?
+    let ratePeriod: String?
+    let pricingAt: String?
+    let accountID: Int64?
+    let userID: Int64?
+
     enum CodingKeys: String, CodingKey {
         case id, model, stream
         case inputTokens = "input_tokens"
@@ -309,6 +335,30 @@ struct UsageLogItem: Decodable, Identifiable {
         case outputCost = "output_cost"
         case cacheReadCost = "cache_read_cost"
         case cacheCreationCost = "cache_creation_cost"
+        case group
+        case billingType = "billing_type"
+        case nativeCompactionV2 = "native_compaction_v2"
+        case openaiWSMode = "openai_ws_mode"
+        case longContextBillingApplied = "long_context_billing_applied"
+        case cacheTTLOverridden = "cache_ttl_overridden"
+        case cacheCreation5mTokens = "cache_creation_5m_tokens"
+        case cacheCreation30mTokens = "cache_creation_30m_tokens"
+        case cacheCreation1hTokens = "cache_creation_1h_tokens"
+        case cacheCreation12hTokens = "cache_creation_12h_tokens"
+        case imageSize = "image_size"
+        case imageSizeSource = "image_size_source"
+        case imageInputSize = "image_input_size"
+        case imageOutputSize = "image_output_size"
+        case imageInputTokens = "image_input_tokens"
+        case imageOutputTokens = "image_output_tokens"
+        case imageInputCost = "image_input_cost"
+        case imageOutputCost = "image_output_cost"
+        case rateMode = "rate_mode"
+        case rateSource = "rate_source"
+        case ratePeriod = "rate_period"
+        case pricingAt = "pricing_at"
+        case accountID = "account_id"
+        case userID = "user_id"
     }
 
     var totalTokens: Int { inputTokens + outputTokens + (cacheReadTokens ?? 0) }
@@ -317,6 +367,41 @@ struct UsageLogItem: Decodable, Identifiable {
 struct APIKeyRef: Decodable {
     let id: Int64
     let name: String?
+}
+
+struct UsageGroupRef: Decodable {
+    let id: Int64?
+    let name: String?
+}
+
+/// `GET /usage/errors` 的一行（网页「错误请求」tab 的列）。
+/// 该部署把这一栏关掉了（返回 403），模型仍按网页字段定义，开着就能用。
+struct UsageErrorItem: Decodable, Identifiable {
+    let id: Int64
+    let model: String?
+    let ipAddress: String?
+    let createdAt: String?
+    let statusCode: Int?
+    let upstreamStatusCode: Int?
+    let category: String?
+    let platform: String?
+    let message: String?
+    let keyName: String?
+    let requestType: String?
+    let userAgent: String?
+    let group: UsageGroupRef?
+
+    enum CodingKeys: String, CodingKey {
+        case id, model, category, platform, message
+        case ipAddress = "ip_address"
+        case createdAt = "created_at"
+        case statusCode = "status_code"
+        case upstreamStatusCode = "upstream_status_code"
+        case keyName = "key_name"
+        case requestType = "request_type"
+        case userAgent = "user_agent"
+        case group
+    }
 }
 
 /// Mirrors `usagestats.UsageStats`.
