@@ -416,7 +416,7 @@ struct UsageView: View {
             .foregroundStyle(active ? AIHubTheme.accent(for: colorScheme) : .secondary)
     }
 
-    private func metric(_ title: String, value: String) -> some View {
+    private func metric(_ title: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(value)
                 .font(.system(size: 15, weight: .bold, design: .rounded))
@@ -811,7 +811,7 @@ struct UsageView: View {
         }
         var lines = [header.map(esc).joined(separator: ",")]
         for row in rows {
-            let fields = [
+            let fields: [String] = [
                 row.createdAt ?? "",
                 row.apiKey?.name ?? "",
                 row.model,
